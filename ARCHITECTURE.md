@@ -308,7 +308,7 @@ entries into the user's state dir passed on its command line and `chown`s them t
 | Device change | poll every 3 s (`Get-CimInstance` batch is cheap) | poll every 3 s; `udevadm monitor` subprocess when present to trigger an early poll | manual Refresh |
 | BitLocker / LUKS | `manage-bde -status` (helper) or `Win32_EncryptableVolume`; `-FVE-FS-` signature unprivileged | `lsblk FSTYPE crypto_LUKS`; `cryptsetup luksDump` (bundled) | detect only; LUKS open / close via `udisksctl unlock` |
 | WSL | `wsl.exe --status`, `-l -v`, `--mount`, `--unmount` with UTF-16LE decoding of stdout / stderr; exit code non-zero from `-l -v` = no distro | — | absence of WSL = rung skipped with the reason |
-| Drivers | detect: drive letters whose `GetVolumeInformationW` filesystem name is `Btrfs` / `EXT4`; install: `pnputil /add-driver <inf> /install` from the bundled package (helper) | kernel modules cannot be bundled; `modprobe` only | Secure Boot note for WinBtrfs (`UpgradedSystem` policy) shown when install fails |
+| Drivers | detect: the driver's service is installed and drive letters whose `GetVolumeInformationW` filesystem name is `Btrfs` / `EXT2`; a partition without one gets a letter (helper). Install (`pnputil /add-driver <inf> /install` from a bundled package) is **planned, not built**: nothing is bundled yet (§10) | kernel modules cannot be bundled; `modprobe` only | Secure Boot note for WinBtrfs (`UpgradedSystem` policy) shown when install fails |
 
 **macOS column (0.2.0, `dw_mac.py`).** Inventory: `diskutil list -plist` +
 `diskutil info -plist <dev>` per device (unprivileged; Apple documents no schema, so
@@ -370,7 +370,8 @@ identify filesystem (signature via helper)  -> ext*/btrfs/xfs/f2fs/…
  │               path \\wsl.localhost\<distro>\mnt\wsl\<name>; optional net use X:
  │               Detach = wsl --unmount \\.\PHYSICALDRIVEn (always run on quit)
  │      note:    attaches the WHOLE disk (its other partitions leave Windows meanwhile)
- ├─ rung 4  offer a bundled open-source driver (explicit yes; pnputil in the helper)  [v0.1 btrfs]
+ ├─ rung 4  an installed open-source driver: use it (drive letter if needed)       [built]
+ │         offering to install a bundled one (explicit yes; pnputil)                [planned]
  │      btrfs -> WinBtrfs 1.10 (signed; full read/write; drive letter)
  │      ext4  -> Ext4Fsd (D-009: read-only on orphan_file/bigalloc, refuses
  │               inline_data/casefold/encrypt) — offered only after evaluation
@@ -455,7 +456,8 @@ Every rung result is kept per partition for the session and shown on the Access 
   dd mode with the explanation that they will not boot from USB; Windows install media
   (`/sources/install.wim|esd|swm` + `/efi/boot/boot*.efi` in the ISO tree) is routed to
   ISO mode.
-- **Windows install ISO mode** (R-041): lock → `Clear-Disk` / `sfdisk` new GPT → NTFS
+- **Windows install ISO mode** (R-041, **planned, not built**: today such an ISO is
+  recognised and a warning says it will not boot when written raw; the design follows): lock → `Clear-Disk` / `sfdisk` new GPT → NTFS
   partition (disk size − 1 MiB − 8 MiB) formatted and labelled from the ISO's volume
   id → extract with pycdlib (UDF first, Joliet fallback; long paths enabled) →
   trailing 8 MiB FAT partition (`EFI System` type) written from the bundled
@@ -488,88 +490,108 @@ Every rung result is kept per partition for the session and shown on the Access 
 
 ## 10. Bundled assets and build pipeline
 
+What ships today. Planned bundles are listed separately below; `fetch-helpers.py` is the
+source of truth (`DOWNLOADS` for Windows, `LINUX_PACKAGES` for Linux).
+
 ```
 fetch-helpers.py  --downloads / copies + SHA-256 pins-->
-   bin/win64/
-     7zip/7z.exe, 7z.dll, License.txt                       (7-Zip 25.01 x64, LGPL; fetched via 7zr.exe, both SHA-256-pinned)  [0.2.0]
-     smartmontools/smartctl.exe, COPYING.txt               (smartmontools 7.5 x64, GPL-2.0-or-later; unpacked from the SHA-256-pinned NSIS installer with 7z.exe)  [0.3.0]
-     wimlib/wimlib-imagex.exe, libwim-15.dll, COPYING*      (wimlib 1.14.x; LGPLv3 lib / GPLv3 cli)
-     uefi-ntfs.img                                         (pbatard/uefi-ntfs, GPL-2.0, signed binaries)
-     drivers/winbtrfs/ (btrfs.inf, .sys, .cat, mkbtrfs.exe, LICENSE)   (WinBtrfs 1.10, GPLv3)
-     drivers/ext4fsd/  (installer; only once D-009 is settled)
-     xorriso.exe (optional; system-area report)            (GPLv3)
-   bin/linux-x86_64/tools/
-     sfdisk sgdisk blockdev blkid findmnt mkswap swaplabel wipefs      (util-linux, gdisk)
-     mkfs.ext4 resize2fs e2fsck e2label tune2fs e2image               (e2fsprogs)
-     mkfs.xfs xfs_growfs xfs_repair xfs_admin                          (xfsprogs)
+   bin/win64/                                              (python fetch-helpers.py win64)
+     7zip/7z.exe, 7z.dll, License.txt                       (7-Zip 25.01 x64, LGPL; unpacked with 7zr.exe from
+                                                             github.com/ip7z/7zip release 25.01, both SHA-256-pinned)  [0.2.0]
+     smartmontools/smartctl.exe, COPYING.txt               (smartmontools 7.5 x64, GPL-2.0-or-later; unpacked from the
+                                                             SHA-256-pinned NSIS installer with 7z.exe)                [0.3.0]
+   bin/linux-x86_64/tools/                                 (python3 fetch-helpers.py linux-tools; 59 executables)
+     sfdisk wipefs blkid blockdev mkswap swaplabel losetup partx       (util-linux)
+     sgdisk                                                            (gdisk)
+     mkfs.ext4 mkfs.ext3 mkfs.ext2 mke2fs resize2fs e2fsck e2label
+       tune2fs dumpe2fs e2image                                        (e2fsprogs)
+     mkfs.xfs xfs_growfs xfs_repair xfs_admin xfs_db xfs_io            (xfsprogs)
      mkfs.btrfs btrfs btrfstune                                        (btrfs-progs)
-     mkntfs ntfsresize ntfsfix ntfslabel ntfsclone mount.ntfs-3g       (ntfs-3g)
-     mkfs.fat fsck.fat fatlabel                                        (dosfstools)
-     mkfs.exfat fsck.exfat exfatlabel tune.exfat                       (exfatprogs)
-     mkfs.f2fs fsck.f2fs resize.f2fs f2fslabel                         (f2fs-tools)
-     cryptsetup                                                        (cryptsetup)
-     wimlib-imagex, xorriso                                            (wimlib, xorriso)
-     fatresize                                                         (fatresize; wraps libparted-fs-resize for FAT)
-     partx, smartctl                                                   (util-linux, smartmontools)  [0.2.2, 0.3.0]
-     7zz (+ 7z)                                                        (7zip 26.x; the read-only browser)            [0.2.0]
-     mkfs.hfsplus fsck.hfsplus                                          (hfsprogs)                                    [0.2.0]
-     + LICENSES/ (one file per package)
-tools/make_icon.py -----------------------> assets/diskworks.{ico,png}   (committed)
-build.py  (per platform; --wsl for Linux from Windows)
-   PyInstaller --onefile --add-data ui --add-data assets --add-data CHANGELOG.md
-               --add-binary bin/<tag>/**   (PyInstaller collects each tool's .so deps)
+     mkntfs mkfs.ntfs ntfsresize ntfsfix ntfslabel ntfsclone ntfsinfo
+       ntfs-3g mount.ntfs-3g lowntfs-3g                                (ntfs-3g)
+     mkfs.fat mkfs.vfat fsck.fat fatlabel                              (dosfstools)
+     mkfs.exfat fsck.exfat exfatlabel tune.exfat dump.exfat            (exfatprogs)
+     mkfs.f2fs fsck.f2fs resize.f2fs f2fslabel dump.f2fs               (f2fs-tools; optional)
+     fatresize                                                         (fatresize; optional, wraps libparted-fs-resize)
+     cryptsetup                                                        (cryptsetup-bin; optional)
+     7zz (copy of 7z)                                                  (7zip 23.01 on Ubuntu 24.04; the read-only browser)  [0.2.0]
+     mkfs.hfsplus fsck.hfsplus                                         (hfsprogs; optional)                                 [0.2.0]
+     smartctl                                                          (smartmontools; optional)                            [0.3.0]
+     + MANIFEST.json (package versions, SHA-256 per tool) + LICENSES/ (one file per package)
+   not bundled: findmnt, mount / umount, udevadm, pkexec and the other base-system tools
+   DiskWorks calls come from the running Linux system.
+build.py  (per platform; --wsl runs the Linux build inside WSL from Windows)
+   PyInstaller --onefile --add-data ui --add-data CHANGELOG.md
+               --add-binary bin/<tag>/<folder>/*   (PyInstaller collects each tool's .so deps)
+               (+ assets/diskworks.{ico,png} only when an assets/ folder exists; there is none yet,
+                so the window and exe use the default icon and the tray draws its own)
    -> dist/win64/DiskWorks.exe   dist/linux-x86_64/DiskWorks
-   + VERSION.txt + THIRD-PARTY-LICENSES.txt (aggregated from bin/**/LICENSES)
+   + VERSION.txt + THIRD-PARTY-LICENSES.txt (bin/<tag>/LICENSES, 7-Zip and smartmontools licences,
+     the Python packages)
 build-mac.sh  (on the Mac: xcode-select gate -> .venv -> pip -r requirements.txt -> build.py)
    PyInstaller --windowed --onedir --osx-bundle-identifier com.asirobots.diskworks
                --collect-all webview + PyObjC hidden imports, Qt excluded
    -> dist/mac-arm64/DiskWorks.app (Info.plist: version keys, LSMinimumSystemVersion 12.0,
       NSHighResolutionCapable, NSRemovableVolumesUsageDescription; codesign --force --deep -s -)
    -> dist/mac-arm64/DiskWorks-<ver>-mac-arm64.zip (ditto -c -k --keepParent)
+   macOS uses system or Homebrew tools (diskutil, hdiutil; optional brew 7zip / smartmontools).
 tools/pack_source.py -> dist/DiskWorks-src-<ver>.zip (the tree without dist/, bin/, caches)
-.github/workflows/release.yml  (GitHub, every push to main; 0.4.0, was build-mac.yml in 0.3.3)
-   release (pre-release v<ver>) -> windows-latest | ubuntu-24.04 | macos-15, each: unit checks,
-   build, headless start check, upload <asset> + <asset>.sha256 -> publish (full release, latest)
-   assets: DiskWorks-<ver>-win64.exe, DiskWorks-<ver>-linux-x86_64, DiskWorks-<ver>-mac-arm64.zip
-   the in-app updater (dw_update.py) reads only full releases (D-040)
-   setup-python 3.14 -> mac_unit.py + smart_unit.py -> build-mac.sh -> headless start check
-   -> release v<ver>: DiskWorks-<ver>-mac-arm64.zip + BUILD-ON-MAC.txt (and a workflow artifact)
+.github/workflows/release.yml  (GitHub, every push to main that changes more than *.md; 0.4.0)
+   release: pre-release v<ver>
+   -> windows-latest: fetch-helpers win64 -> smart_unit + update_unit -> build.py --no-mac
+      ubuntu-24.04:   apt the tool packages -> fetch-helpers linux-tools -> mac_unit + smart_unit
+                      + update_unit -> build.py --no-mac
+      macos-15:       mac_unit + smart_unit + update_unit -> build-mac.sh
+      each: headless start check, upload <asset> + <asset>.sha256
+   -> publish: full release, marked latest
+   assets: DiskWorks-<ver>-win64.exe, DiskWorks-<ver>-linux-x86_64, DiskWorks-<ver>-mac-arm64.zip,
+           BUILD-ON-MAC.txt; the in-app updater (dw_update.py) reads only full releases (D-040)
 build.py on Windows / Linux, after its own build (skip with --no-mac):
    -> dist/mac-arm64/DiskWorks-<ver>-mac-arm64.zip   (downloaded from the release when published)
    -> dist/mac-arm64/DiskWorks-src-<ver>.zip + BUILD-ON-MAC.txt (always)
 ```
 
-- **Windows binaries.** 0.2.0 bundles 7-Zip (`python fetch-helpers.py win64`: the console
-  `7zr.exe` extracts `7z.exe` + `7z.dll` + `License.txt` from the pinned x64 installer;
-  `build.py` adds them with `--add-binary`). wimlib, `uefi-ntfs.img` and the driver
-  packages arrive together with ISO mode and the driver offers; `fetch-helpers.py` carries
-  their (commented) download entries. Everything else comes from Windows itself
-  (PowerShell, `diskpart`, `manage-bde`, `wsl.exe`).
-- **Linux tool bundling** (D-020): `fetch-helpers.py linux-tools`, run inside the WSL
-  build host, installs the packages (`apt-get install util-linux gdisk e2fsprogs
-  xfsprogs btrfs-progs ntfs-3g dosfstools fatresize exfatprogs f2fs-tools cryptsetup-bin wimlib
-  xorriso`), copies the listed executables into `bin/linux-x86_64/tools/`, records
-  their package versions and SHA-256 in `bin/linux-x86_64/MANIFEST.json`, and copies
-  the licence files. PyInstaller's binary analysis collects the shared libraries
-  (`libblkid`, `libfdisk`, `libsmartcols`, `libext2fs`, `libntfs-3g`, `libbtrfs`,
-  `libwim`, `libgcrypt`…) next to the tools; glibc is excluded, so the glibc floor is
-  the build host's — the same floor the Qt runtime already imposes. The helper spawns
-  tools with `LD_LIBRARY_PATH=<_MEIPASS>` and `LC_ALL=C`. `tools/check_bundle.py`
-  runs every tool with `--version` from a frozen build. An optional static `sfdisk`
-  (`util-linux --enable-static-programs=sfdisk`) is a hardening step, not a
+**Planned, not bundled yet** (they arrive with the features that need them; until then no
+code calls them):
+
+| What | For | Status |
+|---|---|---|
+| wimlib (`wimlib-imagex`, `libwim`) | Windows-install ISO mode: splitting `install.wim` over FAT32's 4 GiB limit | R-041 planned; commented entry in `fetch-helpers.py` |
+| `uefi-ntfs.img` (pbatard/uefi-ntfs) | Windows-install ISO mode: the FAT partition that lets UEFI boot NTFS | R-041 planned |
+| xorriso | A system-area report for ISOs. Not needed for writing: hybrid ISOs are copied byte for byte and inspected by DiskWorks' own parser (`dw_fs.is_hybrid_image`) and pycdlib | optional idea, not scheduled |
+| WinBtrfs, Ext4Fsd driver packages | the Access ladder's "install a driver" rung on Windows | driver offers planned (D-009 for Ext4Fsd) |
+
+- **Windows binaries.** `python fetch-helpers.py win64` fetches 7-Zip (the console
+  `7zr.exe` unpacks `7z.exe` + `7z.dll` + `License.txt` from the pinned x64 installer) and
+  smartmontools (7-Zip unpacks `smartctl.exe` + `COPYING.txt` from its installer), all
+  SHA-256-pinned; `build.py` adds them with `--add-binary`. Everything else comes from
+  Windows itself (PowerShell, `diskpart`, `manage-bde`, `wsl.exe`).
+- **Linux tool bundling** (D-020): on the build host, install the packages
+  (`apt-get install fdisk gdisk e2fsprogs xfsprogs btrfs-progs ntfs-3g dosfstools exfatprogs
+  f2fs-tools fatresize cryptsetup-bin 7zip hfsprogs smartmontools`), then
+  `fetch-helpers.py linux-tools` copies the listed executables into
+  `bin/linux-x86_64/tools/`, records their package versions and SHA-256 in
+  `bin/linux-x86_64/MANIFEST.json`, copies the licence files, and starts every tool once
+  (`--version` / `-V`) as a smoke test. A missing optional package only leaves its tools
+  out. PyInstaller's binary analysis collects the shared libraries (`libblkid`,
+  `libfdisk`, `libsmartcols`, `libext2fs`, `libntfs-3g`, `libbtrfs`, `libgcrypt`…) next
+  to the tools; glibc is excluded, so the glibc floor is the build host's (Ubuntu 24.04 on
+  the release runner: glibc 2.39) — the same floor the Qt runtime already imposes. The
+  helper spawns tools with `LD_LIBRARY_PATH=<_MEIPASS>` and `LC_ALL=C`. An optional static
+  `sfdisk` (`util-linux --enable-static-programs=sfdisk`) is a hardening step, not a
   requirement.
 - **Python dependencies** (`requirements.txt`): `pywebview` (+ `pythonnet` on Windows,
   `qtpy` + `PySide6` on Linux, the `pyobjc-*` frameworks pulled by pywebview on macOS),
-  `pyinstaller`, `pycdlib` (LGPL-2.1), `pyfatfs` (MIT). The read-only browser is the
-  bundled 7-Zip executable (D-010), so no Python filesystem parsers.
-- **Windows build host**: this PC (Python 3.14.5). **Linux build host**: WSL Ubuntu
-  26.04, venv `/opt/diskworksbuild` (same recipe as LinkTest's `/opt/linktestbuild`),
-  plus the tool packages above (`7zip`, `hfsprogs` added in 0.2.0). `build.py --wsl` rsyncs
-  the tree to `/tmp/diskworks-src` excluding `dist`, `build`, `__pycache__`, `.git`.
-  **macOS build host**: Kenton's Apple Silicon Mac, per `MACOS.md` (Command Line Tools,
-  Python 3.12+, `./build-mac.sh`); the source travels as `tools/pack_source.py`'s zip.
-  Since 0.3.3 the routine Mac build is GitHub's `macos-14` runner (D-039), and `build.py`
-  pulls its zip into `dist/mac-arm64/`.
+  `pyinstaller`, `pycdlib` (LGPL-2.1), `pyfatfs` (MIT), `pystray` (Windows / macOS; the
+  Linux tray is Qt's) and `Pillow` (the tray icon). The read-only browser is the bundled
+  7-Zip executable (D-010), so no Python filesystem parsers.
+- **Build hosts.** Releases: GitHub's `windows-latest`, `ubuntu-24.04` and `macos-15`
+  runners (`release.yml`, D-039 / D-040). Local: Windows on Kenton's PC (Python 3.14);
+  Linux inside WSL with the venv `/opt/diskworksbuild` (same recipe as LinkTest's
+  `/opt/linktestbuild`) plus the tool packages above; `build.py --wsl` rsyncs the tree to
+  `/tmp/diskworks-src` excluding `dist`, `build`, `__pycache__`, `.git`. macOS by hand on
+  a Mac per `MACOS.md` / `BUILD-ON-MAC.txt` (Command Line Tools, Python 3.12+,
+  `./build-mac.sh`).
 
 ## 11. Conventions
 
@@ -579,8 +601,11 @@ build.py on Windows / Linux, after its own build (skip with --no-mac):
 - **Plain language**: labels say what the user wants ("Make this partition smaller",
   "Open in Windows"); technical terms explained inline or in About; tool and OS errors
   mapped to sentences with the raw output one click away.
-- **Offline**: no code path opens a network connection. Driver installers ship inside
-  the binary.
+- **Offline except updates**: the only network traffic is the online update
+  (`dw_update.py`: GitHub's release list, the release's CHANGELOG, the binary and its
+  `.sha256`), at launch, every 30 minutes and on demand; Settings turns the automatic checks
+  off (N-001 as amended in 0.4.0). Everything else, including future driver installers,
+  ships inside the binary.
 - **Stdlib + the listed pure-Python packages** for logic; ctypes over subprocess where
   a Windows API exists; subprocess for the bundled tools, PowerShell (one batch per
   refresh, never one process per cmdlet), `diskpart`, `wsl.exe`, `udisksctl`, `pkexec`.
