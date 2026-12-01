@@ -117,6 +117,7 @@ def pyinstaller_cmd(console: bool, onedir: bool, binaries: list[str]) -> list[st
            "--hidden-import", "dw_access", "--hidden-import", "dw_helper", "--hidden-import", "dw_ipc",
            "--hidden-import", "dw_speed", "--hidden-import", "dw_space", "--hidden-import", "dw_smart",
            "--hidden-import", "dw_update", "--hidden-import", "dw_tray",
+           "--hidden-import", "dw_ventoy", "--hidden-import", "dw_catalog",
            "--hidden-import", "PIL.Image", "--hidden-import", "PIL.ImageDraw",
            "--hidden-import", "dw_win" if WINDOWS else "dw_linux",
            "--exclude-module", "tkinter", "--exclude-module", "unittest",

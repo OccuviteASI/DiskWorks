@@ -66,6 +66,7 @@ jobs:
         run: |
           python tools/smart_unit.py
           python tools/update_unit.py
+          python tools/ventoy_unit.py
       - name: Build DiskWorks.exe
         run: |
           set -o pipefail
@@ -117,6 +118,7 @@ jobs:
           python tools/mac_unit.py
           python tools/smart_unit.py
           python tools/update_unit.py
+          python tools/ventoy_unit.py
       - name: Build DiskWorks
         run: |
           set -o pipefail
@@ -153,6 +155,7 @@ jobs:
           python tools/mac_unit.py
           python tools/smart_unit.py
           python tools/update_unit.py
+          python tools/ventoy_unit.py
       - name: Build DiskWorks.app
         env:
           PYTHON: python

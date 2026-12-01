@@ -4,6 +4,30 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.0 - 2026-12-01
+
+- **New: Multiboot USB (Ventoy)** — a fourth mode on the Image tab. Put
+  [Ventoy](https://github.com/ventoy/Ventoy) on a USB stick, then just copy ISO files onto it
+  and pick one from a menu when the stick boots.
+  - DiskWorks looks up Ventoy's latest release on GitHub, downloads it when you ask and
+    checks it against the release's published SHA-256.
+  - **Install** erases the stick and writes Ventoy (MBR by default, GPT if you prefer) with an
+    empty exFAT partition for your ISOs.
+  - **Update** brings the Ventoy on a stick up to the newest release and leaves your ISOs
+    alone.
+  - Works the same on Windows, Linux and macOS: DiskWorks writes Ventoy's own boot files
+    itself, so Ventoy's installer is not needed (it has no macOS version).
+- **ISOs on the stick:** see every ISO / IMG / WIM / VHD on a Ventoy drive with the free
+  space, **Add ISO…** (copied with progress and a SHA-256), **Remove**, and open the stick's
+  partition if it is not mounted.
+- **New: bootable utilities, like Rufus.** *Utilities…* in *Write an image* and *Add a
+  utility…* on a Ventoy stick offer FreeDOS, Memtest86+, GParted Live, SystemRescue,
+  Rescuezilla, ShredOS, Super Grub2 Disk and netboot.xyz. Each comes straight from its
+  publisher, is checked against the checksum the publisher publishes (DiskWorks refuses a
+  download it cannot check), and lands in `Downloads/DiskWorks`.
+- **Fix:** with no USB stick plugged in, the Image tab said to tick *Show all disks* but did
+  not show the box.
+
 ## 0.4.5 - 2026-11-13
 
 - **Fix (Drive health):** *Unlock and read* now shows the health data after you allow the

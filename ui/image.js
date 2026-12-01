@@ -19,7 +19,8 @@ async function loadTargets() {
 
 function targetRows(opts = {}) {
   const list = IM.targets.filter(t => IM.showAll || t.removable || opts.all);
-  if (!list.length) return `<p class="hint">No removable drives found. Plug in a USB stick, or tick "Show all disks".</p>`;
+  const showAll = `<label class="chk" style="margin-top:8px"><input type="checkbox" id="imgShowAll" ${IM.showAll ? 'checked' : ''}> Show all disks (internal drives too)</label>`;
+  if (!list.length) return `<p class="hint">No removable drives found. Plug in a USB stick, or tick "Show all disks".</p>${showAll}`;
   return `<div class="targets">${list.map(t => {
     const dis = t.system && !opts.readOnly;
     return `<label class="target ${dis ? 'dis' : ''} ${IM.disk === t.id ? 'sel' : ''}">
@@ -29,7 +30,7 @@ function targetRows(opts = {}) {
         ${t.system ? '<span class="hint" style="color:var(--warn)">Holds the running operating system — never written</span>' : ''}
         ${!t.removable && !t.system ? '<span class="hint" style="color:var(--warn)">Internal disk: check twice</span>' : ''}
       </span></label>`; }).join('')}</div>
-    <label class="chk" style="margin-top:8px"><input type="checkbox" id="imgShowAll" ${IM.showAll ? 'checked' : ''}> Show all disks (internal drives too)</label>`;
+    ${showAll}`;
 }
 
 function infoCard(info) {
@@ -53,8 +54,9 @@ function infoCard(info) {
 function renderImage() {
   const body = $('#imgBody');
   if (!S.status?.features?.image) { body.innerHTML = '<p class="hint">Imaging is being wired up in this build.</p>'; return; }
+  if (IM.mode === 'ventoy') { renderVentoy(body); return; }
   const manual = !S.windowed;
-  const pathField = (id, label, val, hint) => `<div class="field"><label>${label}</label><div class="row"><input type="text" id="${id}" value="${esc(val)}" placeholder="${manual ? 'Type the full path' : 'Choose a file…'}" spellcheck="false"><button class="btn" id="${id}Browse">Browse…</button></div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  const pathField = (id, label, val, hint) => `<div class="field"><label>${label}</label><div class="row"><input type="text" id="${id}" value="${esc(val)}" placeholder="${manual ? 'Type the full path' : 'Choose a file…'}" spellcheck="false"><button class="btn" id="${id}Browse">Browse…</button>${id === 'imgPath' && IM.mode === 'write' ? '<button class="btn" id="imgUtil" title="FreeDOS, Memtest86+, GParted Live, SystemRescue and more, from their publishers">Utilities…</button>' : ''}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   let html = '';
   if (IM.mode === 'write' || IM.mode === 'restore') {
     html += pathField('imgPath', IM.mode === 'write' ? 'Image or ISO file' : 'Backup image (.img, .img.zst) or any raw image', IM.path,
@@ -94,6 +96,7 @@ function wireImage(manual) {
       if (r.path) inspectPath(r.path);
     });
   }
+  $('#imgUtil')?.addEventListener('click', () => openCatalog('write', path => inspectPath(path)));
   if (destInput) {
     destInput.addEventListener('change', () => { IM.dest = destInput.value.trim(); renderImage(); });
     $('#imgDestBrowse').addEventListener('click', async () => {
@@ -163,6 +166,7 @@ async function pollImage() {
       const pct = e.total ? Math.min(100, 100 * e.bytes / e.total) : null;
       $('#imgBar').style.width = (pct ?? 30) + '%';
       const ph = { write: 'Writing', verify: 'Verifying', read: 'Reading' }[e.phase] || e.phase;
+      if (IM.mode === 'ventoy') { $('#imgMsg').textContent = e.phase === 'format' ? 'Formatting the data partition (exFAT)…' : 'Writing Ventoy…'; continue; }
       $('#imgMsg').textContent = `${ph} · ${fmtBytes(e.bytes)}${e.total ? ' of ' + fmtBytes(e.total) : ''}${pct != null ? ' · ' + Math.round(pct) + ' %' : ''} · ${fmtSpeed(e.speed)} ${fmtEta(e.eta)}`;
     } else if (e.type === 'note') {
       $('#imgNotes').textContent = e.msg;
@@ -171,7 +175,8 @@ async function pollImage() {
       IM.result = e;
       $('#imgCancel').disabled = true;
       paintResult(e);
-      loadTargets();
+      if (IM.mode === 'ventoy') { setTimeout(async () => { await loadTargets(); renderImage(); }, 1500); }
+      else loadTargets();
     }
   }
 }
@@ -183,6 +188,13 @@ function paintResult(e) {
   const r = e.result || {};
   $('#imgBar').style.width = '100%';
   const t = IM.targets.find(x => x.id === IM.disk);
+  if (IM.mode === 'ventoy') {
+    $('#imgMsg').textContent = r.from !== undefined ? `Ventoy updated to ${r.version}` : `Ventoy ${r.version} installed`;
+    box.innerHTML = `<div class="note">${r.from !== undefined ? `Updated from ${esc(r.from || '?')} to ${esc(r.version)} in ${(r.elapsed || 0).toFixed(1)} s. The data partition was not touched.` :
+      `Ventoy ${esc(r.version)} (${esc((r.style || '').toUpperCase())}) installed in ${(r.elapsed || 0).toFixed(1)} s, with an empty exFAT partition labelled “${esc(r.label)}” (${fmtBytes((r.dataSectors || 0) * 512)}). Copy ISO files onto it and boot from the drive.`}</div>` +
+      (r.notes || []).map(n => `<div class="warn">${esc(n)}</div>`).join('');
+    return;
+  }
   if (IM.mode === 'backup') {
     $('#imgMsg').textContent = 'Backup finished';
     box.innerHTML = `<div class="note">Read ${fmtBytes(r.read)} in ${(r.elapsed || 0).toFixed(0)} s → ${fmtBytes(r.fileSize)} on disk${r.zeroBytes ? ` (${fmtBytes(r.zeroBytes)} of empty space skipped)` : ''}.<br>SHA-256 <code>${esc(r.sha256)}</code><br>Manifest: <code>${esc(r.manifest)}</code></div>`;

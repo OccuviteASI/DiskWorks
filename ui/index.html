@@ -98,6 +98,8 @@
       <div class="mode-body"><div class="mode-icon">⇧</div><div><b>Back up a drive to a file</b><span>Whole disk or one partition → compressed image + manifest</span></div></div></label>
     <label class="mode-card"><input type="radio" name="imgmode" value="restore">
       <div class="mode-body"><div class="mode-icon">↺</div><div><b>Restore a backup</b><span>A DiskWorks backup or any raw image → back onto a drive</span></div></div></label>
+    <label class="mode-card"><input type="radio" name="imgmode" value="ventoy">
+      <div class="mode-body"><div class="mode-icon">☰</div><div><b>Multiboot USB (Ventoy)</b><span>Install or update Ventoy, then just copy ISOs onto the stick</span></div></div></label>
   </div>
   <section class="card" id="imgCard"><div id="imgBody"><p class="hint">Imaging is being wired up in this build.</p></div></section>
 </section>
@@ -238,7 +240,7 @@
   <div class="dlg-body about">
     <p><b>DiskWorks</b> shows the disks in this computer the way Windows Disk Management does and lets you change them with the detailed options of GParted — on Windows, Linux and macOS, from one window.</p>
     <h4>Disks</h4><p>Every disk is a bar, every partition a segment, unallocated space is hatched. Select something to see its details. Queue changes (create, delete, format, resize, label, drive letter, table type) and press <b>Apply</b>; nothing touches the disk before that. The exact commands are always one click away. <b>Drive health</b> reads a disk's S.M.A.R.T. data (temperature, hours, wear, reallocated sectors, the drive's own pass / fail) and sums it up as Good, Caution or Bad.</p>
-    <h4>Image</h4><p>Write an ISO or image file to a USB stick (Rufus-style), back up a disk or a partition to a compressed image, restore it later, and verify what was written.</p>
+    <h4>Image</h4><p>Write an ISO or image file to a USB stick (Rufus-style), back up a disk or a partition to a compressed image, restore it later, and verify what was written. <b>Utilities…</b> downloads FreeDOS, Memtest86+, GParted Live, SystemRescue and more from their publishers and checks them. <b>Multiboot USB</b> installs or updates Ventoy (from its GitHub releases) on a stick and manages the ISOs on it: copy several ISOs onto one stick and pick one when it boots.</p>
     <h4>Access</h4><p>When this computer cannot open a partition by itself (for example ext4 on Windows), DiskWorks works through the ways to make it readable and writable and tells you which one it used.</p>
     <h4>Speed</h4><p>Measures how fast a drive really writes and reads, with the cache switched off, and tells you which video formats it can sustain.</p>
     <h4>Space</h4><p>Shows what fills a drive as rings or as a treemap you can click into, lists the largest files and the totals per file type, and lets you move files to the Recycle Bin / Trash or delete them.</p>
@@ -252,6 +254,12 @@
   <div class="dlg-head"><h3 id="opTitle">Operation</h3><button class="icon-btn" data-close>✕</button></div>
   <div class="dlg-body" id="opBody"></div>
   <div class="dlg-foot"><span id="opError" class="error hidden"></span><span class="grow"></span><button class="btn" data-close>Cancel</button><button id="opOk" class="btn primary">Add to pending</button></div>
+</dialog>
+
+<dialog id="dlgCatalog" class="dlg wide">
+  <div class="dlg-head"><h3 id="catTitle">Bootable utilities</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body" id="catBody"></div>
+  <div class="dlg-foot"><span id="catNote" class="hint"></span><span class="grow"></span><button class="btn" data-close>Close</button></div>
 </dialog>
 
 <dialog id="dlgConfirm" class="dlg">
@@ -319,6 +327,8 @@
 <script src="/ui/disks.js"></script>
 <script src="/ui/ops.js"></script>
 <script src="/ui/image.js"></script>
+<script src="/ui/ventoy.js"></script>
+<script src="/ui/catalog.js"></script>
 <script src="/ui/access.js"></script>
 <script src="/ui/speed.js"></script>
 <script src="/ui/space.js"></script>

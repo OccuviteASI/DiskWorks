@@ -1,0 +1,228 @@
+'use strict';
+/* Image tab, "Multiboot USB (Ventoy)" mode: install Ventoy on a drive, update the Ventoy on
+   it (the ISOs stay), and manage the ISOs on its data partition. Ventoy's boot files come
+   from github.com/ventoy/Ventoy, downloaded on request and checked against the release's
+   sha256.txt (dw_ventoy.py). */
+
+const VT = { status: null, checked: false, probe: {}, probing: null, isos: null, isosFor: null, style: 'mbr', copyTimer: null, dlTimer: null };
+
+const vtLatest = () => VT.status?.latest?.version || null;
+const vtReady = () => (VT.status?.cached || []).slice(-1)[0] || null;      // newest downloaded
+const vtCmp = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+
+async function vtLoadStatus() {
+  const r = await api('/api/ventoy/status');
+  if (!r.error) VT.status = r;
+  if (!VT.checked && !r.error) {          // ask GitHub once per session, when the mode is first opened
+    VT.checked = true;
+    const c = await api('/api/ventoy/check', {});
+    if (!c.error) VT.status = c;
+  }
+}
+
+async function vtProbe(diskId, force) {
+  if (!diskId || S.status?.helper?.state !== 'ready') return;
+  if (VT.probe[diskId] && !force) return;
+  VT.probing = diskId;
+  const r = await api('/api/ventoy/probe', { disk: diskId });
+  VT.probing = null;
+  if (r.busy) return;
+  VT.probe[diskId] = r.error ? { error: r.error } : r;
+  VT.isos = null; VT.isosFor = null;
+}
+
+function vtDataPart(t) { return t ? t.partitions.find(p => p.number === 1) : null; }
+
+async function vtLoadIsos(t) {
+  const p = vtDataPart(t);
+  if (!p?.mount) { VT.isos = null; VT.isosFor = null; return; }
+  const r = await api('/api/ventoy/isos?mount=' + encodeURIComponent(p.mount));
+  VT.isos = r.error ? { error: r.error } : r; VT.isosFor = t.id;
+}
+
+function vtReleaseCard() {
+  const st = VT.status || {}, latest = vtLatest(), ready = vtReady(), dl = st.download || {};
+  let h = `<h3 class="sub" style="margin-top:0">Ventoy</h3><div class="kv">`;
+  h += `<div class="k">Latest release</div><div class="v">${latest ? `<b>${esc(latest)}</b>${st.latest?.published ? ' · ' + esc(String(st.latest.published).slice(0, 10)) : ''}` : (st.latest?.error ? `<span class="soft">${esc(st.latest.error)}</span>` : '<span class="soft">checking…</span>')}
+    · <a href="#" id="vtRecheck">check again</a></div>`;
+  h += `<div class="k">Downloaded</div><div class="v">${(st.cached || []).length ? (st.cached || []).map(esc).join(', ') + ' <span class="soft">(checked against the release\'s SHA-256)</span>' : '<span class="soft">nothing yet</span>'}</div>`;
+  h += `<div class="k">Source</div><div class="v"><span class="soft">${esc(st.source || 'https://github.com/ventoy/Ventoy')} · GPL-3.0 · DiskWorks writes Ventoy's own boot files</span></div></div>`;
+  if (dl.phase === 'downloading' || dl.phase === 'unpacking') {
+    const pct = dl.size ? Math.round(100 * dl.done / dl.size) : null;
+    h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${pct ?? 30}%"></div><span class="msg">${dl.phase === 'unpacking' ? 'Checking and unpacking' : 'Downloading'} Ventoy ${esc(dl.version)} · ${fmtBytes(dl.done)}${dl.size ? ' of ' + fmtBytes(dl.size) : ''}</span></div>`;
+  } else if (latest && !(st.cached || []).includes(latest)) {
+    h += `<div class="row" style="margin-top:8px"><button class="btn primary" id="vtFetch">Download Ventoy ${esc(latest)}</button><span class="hint">About 20 MB from GitHub. Needed before installing or updating.</span></div>`;
+  }
+  if (dl.phase === 'error') h += `<div class="error" style="margin-top:8px">${esc(dl.error)}</div>`;
+  if (ready && latest && vtCmp(ready, latest) < 0 && dl.phase !== 'downloading') h += `<div class="hint">Until ${esc(latest)} is downloaded, DiskWorks uses ${esc(ready)}.</div>`;
+  return h;
+}
+
+function vtDriveCard(t) {
+  if (!t) return '';
+  const ver = vtReady();
+  const pr = VT.probe[t.id];
+  let h = '';
+  if (S.status?.helper?.state !== 'ready') {
+    return `<div class="note" style="margin-top:12px">Unlock to see whether ${esc(t.name)} already has Ventoy, and to install or update it. <button class="btn" id="vtUnlock">Unlock</button></div>`;
+  }
+  if (!pr || VT.probing === t.id) return `<div class="hint" style="margin-top:12px">Reading ${esc(t.name)}…</div>`;
+  if (pr.error) return `<div class="error" style="margin-top:12px">${esc(pr.error)}</div>`;
+  const blocked = t.system ? 'This disk holds the running operating system.' : (t.logicalSector && t.logicalSector !== 512 ? `Ventoy needs 512-byte sectors; this drive uses ${t.logicalSector}.` : '');
+  if (pr.ventoy) {
+    const newer = ver && pr.version && vtCmp(ver, pr.version) > 0;
+    h += `<div class="note" style="margin-top:12px"><b>Ventoy ${esc(pr.version || '(version unknown)')}</b> is on ${esc(t.name)} · ${esc((pr.style || '').toUpperCase())} · Secure Boot support ${pr.secureBoot ? 'on' : pr.secureBoot === false ? 'off' : 'unknown'} · data partition ${esc(fsName(pr.dataFs) || pr.dataFs || '?')} ${fmtBytes((pr.dataSectors || 0) * 512)}</div>`;
+    h += `<div class="row wrap" style="margin-top:12px">`;
+    h += `<button class="btn primary" id="vtUpdate" ${ver && !IM.running && !blocked ? '' : 'disabled'}>${newer ? `Update to Ventoy ${esc(ver)}` : `Reinstall Ventoy ${esc(ver || '')} boot files`}</button>`;
+    h += `<span class="hint">${newer ? 'Your ISOs and files stay where they are.' : 'Already up to date; this only rewrites the boot files. Your ISOs stay.'}</span></div>`;
+    h += `<details style="margin-top:10px"><summary class="hint">Start over: erase the drive and install Ventoy fresh</summary>${vtInstallBlock(t, ver, blocked)}</details>`;
+  } else {
+    h += `<div class="hint" style="margin-top:12px">${esc(t.name)} has no Ventoy on it.</div>`;
+    h += vtInstallBlock(t, ver, blocked);
+  }
+  return h;
+}
+
+function vtInstallBlock(t, ver, blocked) {
+  return `<div class="field" style="margin-top:10px"><label>Partition style</label>
+      <label class="chk"><input type="radio" name="vtStyle" value="mbr" ${VT.style === 'mbr' ? 'checked' : ''}> MBR — boots on every PC, old BIOS and UEFI (Ventoy's default)</label><br>
+      <label class="chk"><input type="radio" name="vtStyle" value="gpt" ${VT.style === 'gpt' ? 'checked' : ''}> GPT — for UEFI machines that insist on it; also boots BIOS</label></div>
+    <div class="row wrap" style="margin-top:12px"><button class="btn danger" id="vtInstall" ${ver && !IM.running && !blocked ? '' : 'disabled'}>Install Ventoy ${esc(ver || '')}…</button>
+      <span class="hint">${blocked ? esc(blocked) : ver ? 'Everything on the drive is erased. Afterwards, copy ISO files onto it — no further imaging needed.' : 'Download Ventoy first (above).'}</span></div>`;
+}
+
+function vtIsoCard(t) {
+  const pr = t && VT.probe[t.id];
+  if (!pr?.ventoy) return '';
+  const p = vtDataPart(t);
+  let h = `<h3 class="sub">ISOs on the drive</h3>`;
+  if (!p) return h + `<p class="hint">The data partition is not visible yet. Refresh in a moment.</p>`;
+  if (!p.mount) return h + `<div class="row wrap"><button class="btn" id="vtOpen">Open the Ventoy partition</button><span class="hint">It is not mounted on this computer yet.</span></div>`;
+  const L = VT.isosFor === t.id ? VT.isos : null;
+  if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
+  if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
+  const used = L.total - L.free;
+  h += `<div class="row wrap"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
+    <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
+  if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
+  else h += `<div class="tablewrap"><table class="grid"><thead><tr><th>File</th><th class="num">Size</th><th></th></tr></thead><tbody>${L.files.map(f =>
+    `<tr><td>${esc(f.rel)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right"><button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
+  const c = VT.copy || {};
+  h += `<div class="row wrap" style="margin-top:10px"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''}>Add a utility…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
+  if (c.running || c.error || c.sha256) {
+    const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
+    h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
+    if (c.running) h += `<button class="btn small" id="vtCopyCancel" style="margin-top:6px">Cancel copy</button>`;
+    if (c.error) h += `<div class="error">${esc(c.error)}</div>`;
+    else if (c.sha256 && !c.running) h += `<div class="hint">SHA-256 <code>${esc(c.sha256)}</code></div>`;
+  }
+  return h;
+}
+
+async function renderVentoy(body) {
+  if (!VT.status) { body.innerHTML = '<p class="hint">Checking Ventoy…</p>'; await vtLoadStatus(); }
+  const t = IM.targets.find(x => x.id === IM.disk) || null;
+  let html = vtReleaseCard();
+  html += `<h3 class="sub">Drive</h3>${targetRows()}`;
+  html += `<div id="vtDrive">${vtDriveCard(t)}</div><div id="vtIsos">${vtIsoCard(t)}</div>`;
+  html += `<div id="imgProgress" class="${IM.running || IM.result ? '' : 'hidden'}"><div class="progress"><div class="bar" id="imgBar"></div><span class="msg" id="imgMsg"></span></div><div id="imgNotes" class="hint"></div><div id="imgResult"></div><div class="row" style="margin-top:8px"><button class="btn" id="imgCancel" disabled>Cancel</button></div></div>`;
+  body.innerHTML = html;
+  wireVentoy(t);
+  if (IM.result) paintResult(IM.result);
+  // fill in what is still missing, then paint again
+  if (t && !IM.running && S.status?.helper?.state === 'ready' && !VT.probe[t.id] && VT.probing !== t.id) {
+    await vtProbe(t.id);
+    if (VT.probe[t.id] && IM.mode === 'ventoy') renderImage();
+    return;
+  }
+  if (t && VT.probe[t.id]?.ventoy && vtDataPart(t)?.mount && VT.isosFor !== t.id) { await vtLoadIsos(t); if (IM.mode === 'ventoy') renderImage(); }
+}
+
+function wireVentoy(t) {
+  $('#imgShowAll')?.addEventListener('change', e => { IM.showAll = e.target.checked; renderImage(); });
+  $$('input[name=imgTarget]').forEach(r => r.addEventListener('change', () => { IM.disk = r.value; IM.result = null; renderImage(); }));
+  $$('input[name=vtStyle]').forEach(r => r.addEventListener('change', () => { VT.style = r.value; }));
+  $('#vtRecheck')?.addEventListener('click', async e => { e.preventDefault(); const c = await api('/api/ventoy/check', {}); if (!c.error) VT.status = c; renderImage(); });
+  $('#vtFetch')?.addEventListener('click', async () => {
+    const r = await api('/api/ventoy/fetch', { version: vtLatest() });
+    if (r.error) { toast(r.error, 5000); return; }
+    VT.status = r; renderImage();
+    clearInterval(VT.dlTimer);
+    VT.dlTimer = setInterval(async () => {
+      const s = await api('/api/ventoy/status'); if (s.error) return;
+      VT.status = s;
+      if (!['downloading', 'unpacking'].includes(s.download?.phase)) clearInterval(VT.dlTimer);
+      if (IM.mode === 'ventoy') renderImage();
+    }, 500);
+  });
+  $('#vtUnlock')?.addEventListener('click', async () => { const r = await unlockAndWait(); if (!r.ok) toast(r.message, 5000); renderImage(); });
+  $('#vtInstall')?.addEventListener('click', () => vtStart('install', t));
+  $('#vtUpdate')?.addEventListener('click', () => vtStart('update', t));
+  $('#vtOpen')?.addEventListener('click', async () => {
+    const p = vtDataPart(t);
+    const r = await api('/api/access/open', { part: p.id });
+    if (r.error) { toast(r.error, 6000); return; }
+    await loadTargets(); VT.isosFor = null; renderImage();
+  });
+  $('#vtRefreshIsos')?.addEventListener('click', async () => { await loadTargets(); VT.isosFor = null; renderImage(); });
+  $$('[data-vtrm]').forEach(b => b.addEventListener('click', async () => {
+    const rel = b.dataset.vtrm;
+    if (!confirm(`Remove ${rel} from the Ventoy drive?`)) return;
+    const r = await api('/api/ventoy/isos/remove', { mount: vtDataPart(t).mount, rel });
+    if (r.error) { toast(r.error, 5000); return; }
+    VT.isos = r; renderImage();
+  }));
+  $('#vtAdd')?.addEventListener('click', async () => {
+    const p = vtDataPart(t);
+    let path;
+    const pk = await api('/api/image/pick', { kind: 'open' });
+    if (pk.error) { toast(pk.error, 4000); return; }
+    if (pk.manual) { path = prompt('Full path of the ISO file to copy:'); } else path = pk.path;
+    if (!path) return;
+    const r = await api('/api/ventoy/isos/add', { mount: p.mount, path, fs: VT.probe[t.id]?.dataFs || p.fs });
+    if (r.error) { toast(r.error, 6000); return; }
+    vtWatchCopy(t);
+  });
+  $('#vtUtil')?.addEventListener('click', () => openCatalog('ventoy', async path => {
+    const p = vtDataPart(t);
+    const r = await api('/api/ventoy/isos/add', { mount: p.mount, path, fs: VT.probe[t.id]?.dataFs || p.fs });
+    if (r.error) { toast(r.error, 6000); return; }
+    vtWatchCopy(t);
+  }));
+  $('#vtCopyCancel')?.addEventListener('click', () => api('/api/ventoy/copy/cancel', {}));
+  $('#imgCancel')?.addEventListener('click', () => api('/api/image/cancel', {}));
+}
+
+function vtWatchCopy(t) {
+  clearInterval(VT.copyTimer);
+  const tick = async () => {
+    const c = await api('/api/ventoy/copy'); if (c.error) return;
+    VT.copy = c;
+    if (!c.running) { clearInterval(VT.copyTimer); await vtLoadIsos(t); }
+    if (IM.mode === 'ventoy') { const box = $('#vtIsos'); if (box) { box.innerHTML = vtIsoCard(t); wireVentoy(t); } }
+  };
+  VT.copyTimer = setInterval(tick, 500); tick();
+}
+
+async function vtStart(kind, t) {
+  if (!t) return;
+  const ver = vtReady();
+  const pr = VT.probe[t.id] || {};
+  let ok;
+  if (kind === 'install') {
+    ok = await confirmTyped(`Erase ${t.name} and install Ventoy?`,
+      `<p><b>${esc(t.model || t.name)}</b> · ${fmtBytes(t.size)}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</p>
+       <p>Everything on it is erased. DiskWorks writes Ventoy ${esc(ver)} (${VT.style.toUpperCase()}) and an empty exFAT partition for your ISOs.</p>`,
+      t.model || t.name, 'Install Ventoy');
+  } else {
+    ok = confirm(`Update Ventoy on ${t.name} from ${pr.version || '?'} to ${ver}?\n\nOnly the boot files are rewritten; the ISOs and other files on the drive stay.`);
+  }
+  if (!ok) return;
+  const r = await api('/api/ventoy/' + kind, { disk: t.id, version: ver, style: VT.style, confirm: true });
+  if (r.error) { toast(r.error, 6000); return; }
+  IM.running = true; IM.result = null; IM.seq = 0;
+  VT.probe[t.id] = null; VT.isos = null; VT.isosFor = null;
+  renderImage();
+  clearInterval(IM.timer); IM.timer = setInterval(pollImage, 400);
+}

@@ -122,6 +122,8 @@ did and did not run.
 | `dw_tray.py` | Tray icon to LinkTest's standard (0.4.2): `Tray(on_open, on_update, on_quit, update_label)` with `ok` / `has_menu` / `why`; Pillow-drawn logo with an update dot; pystray on Windows, `QSystemTrayIcon` built on pywebview's Qt thread on Linux, none on macOS. `App` owns the window side: `hide_window`, `show_windows` (maximized again if it was), `on_minimized` (`trayMinimize`), `on_closing` (`trayClose`, returns False to keep the window), `quit` (D-041). |
 | `dw_linux.py` | Linux backend: `lsblk -J -b -O` + `/sys` parsing, `sfdisk` / `sgdisk` script building, `udisksctl` / `mount` / `umount`, `findmnt` / holders / `/proc/swaps` busy checks, `/proc/filesystems` + `modprobe -n` ladder, `BLKRRPART` ioctl (fallback `blockdev --rereadpt`) / `udevadm settle`, then a kernel-vs-table partition-count check with `partx -u` / `partprobe` when they differ (D-035), live-boot detection. |
 | `dw_image.py` | Imaging, both sides: source inspection (hybrid MBR/GPT, compression by magic, ISO / Windows media via pycdlib, fixed VHD footer, DiskWorks manifest), decompressors (`gzip`, `lzma`, `bz2`, `compression.zstd`), the raw copy loops (1 MiB `mmap` buffers, write-through, per-block blake2b for read-back verify, zero-block skipping → sparse or zstd output, JSON manifest), `ImageJobs` routes. Windows ISO mode is not in 0.1.0. |
+| `dw_ventoy.py` | Multiboot USB (0.5.0, D-042), both processes. Window side: `Release` looks up Ventoy's latest GitHub release (API, else the `/releases/latest` redirect), downloads `ventoy-<v>-linux.tar.gz`, checks it against the release's `sha256.txt` and keeps only `boot.img`, `core.img.xz`, `ventoy.disk.img.xz` and `version` in `<state>/ventoy/<v>/` with a `MANIFEST.json`; `list_isos` / `IsoCopy` / `remove_iso` manage the boot files on the mounted data partition. Helper verbs `ventoy_probe` / `ventoy_install` / `ventoy_update` write Ventoy's layout natively (no Ventoy2Disk, so it works the same on Windows, Linux and macOS): MBR or GPT tables built in Python, core.img, the 32 MiB VTOYEFI image, the GPT attribute fix, the exFAT format by the platform's formatter; a read-only FAT12/16 reader gives the version and Secure Boot state. |
+| `dw_catalog.py` | Bootable-utility catalogue (0.5.0, D-043), window side: entries (FreeDOS, Memtest86+, GParted Live, SystemRescue, Rescuezilla, ShredOS, Super Grub2 Disk, netboot.xyz) with how to find the newest version (SourceForge RSS, GitHub release redirect / API, directory listing) and the publisher's checksum file; one verified download at a time into `Downloads/DiskWorks`, zip members unpacked after the zip is checked; `/api/catalog*`. |
 | `dw_access.py` | The three ladders (§8) evaluated without side effects, WSL attach / detach, installed-driver detection (service key + `GetVolumeInformationW` names), drive-letter assignment, Linux mount / unmount (udisks2 first when the helper is not up), macOS `diskutil` / FUSE mounts, the commercial-driver `info` rungs (name + website, never installed), the **7-Zip read-only browser** (`browse` / `copyout` helper verbs, partition device or temp-image source, `parse_slt`), bookkeeping of what DiskWorks opened. Driver install offers are still 'later'. |
 | `ui/index.html` | One page; tab bar + one `<section class="tab">` per tool; dialogs (operation dialogs, confirm-by-typing, release notes, About). |
 | `ui/app.js` | Shell helpers (`api`, `toast`, `copyText`, `esc`, `fmtBytes`, seq pollers), version pill + release notes, Unlock state, Log tab. `unlockAndWait()` starts the helper and polls `/api/status` until it is `ready` / `failed` (the Unlock pill and Drive health's *Unlock and read*, 0.4.5). |
@@ -190,6 +192,11 @@ from LinkTest:
 | `/api/log?since`, `/api/log/export` | GET / POST | Session command log; export via native Save dialog |
 | `/api/fs` | GET | Filesystem knowledge for the UI: capability matrix, format choices per platform, type names |
 | `/api/image/pick {kind}` | POST | Native Open / Save dialog for image files (returns `manual: true` without a window) |
+| `/api/ventoy/status`, `/api/ventoy/check`, `/api/ventoy/fetch {version}` | GET / POST | Latest Ventoy release, downloaded versions, download progress; look up; download + verify |
+| `/api/ventoy/probe {disk}` | POST | Which Ventoy a drive carries (version, MBR/GPT, Secure Boot, data partition) |
+| `/api/ventoy/install {disk, version, style, confirm}`, `/api/ventoy/update {disk, version, confirm}` | POST | Install (erases) / update (keeps partition 1) as image jobs: progress on `/api/image/events` |
+| `/api/ventoy/isos?mount`, `/api/ventoy/isos/add {mount, path}`, `/api/ventoy/isos/remove {mount, rel}`, `/api/ventoy/copy`, `/api/ventoy/copy/cancel` | GET / POST | Boot files on the mounted data partition; `mount` must be a mount point of a current partition |
+| `/api/catalog`, `/api/catalog/lookup {id}`, `/api/catalog/fetch {id}`, `/api/catalog/state`, `/api/catalog/cancel` | GET / POST | Utility catalogue: entries and downloads, newest version, verified download |
 | `/api/access/state` | GET | What DiskWorks itself has opened (mount points, WSL attachments, letters) |
 | `/api/dev/vhd {action, path, sizeMB}` | POST | Test disks: create + attach a VHD (Windows) or loop device (Linux), or detach (D-021) |
 | `/api/changelog` | GET | `CHANGELOG.md` text for the release-notes dialog |
@@ -214,6 +221,7 @@ from LinkTest:
 | `letter` | disk, start | Assign the next free drive letter (Windows) |
 | `wsl_mount` / `wsl_unmount` | disk, number, type | `wsl.exe --mount \\.\PHYSICALDRIVEn --partition k --type t --name dw<n>p<k>` / `--unmount`; boot and removable disks refused |
 | `image_write` / `image_read` / `image_verify` | path, disk, part, dest, compress, verify | The raw copy loops (§9); volumes locked and dismounted (Windows), unmounted (Linux) or `diskutil unmountDisk force` (macOS) first |
+| `ventoy_probe` / `ventoy_install` / `ventoy_update` | disk, version, style, label | Ventoy's layout (§9 Multiboot USB); the release files are re-read from the helper's own state dir and re-checked against `MANIFEST.json`; 512-byte-sector disks only; system disks refused |
 | `browse` / `copyout` | disk, start, path / paths, dest | 7-Zip `l -ba -slt -r-` on the partition device (or a temporary image when the device is refused, D-030) filtered to one folder level; `x -y -bsp1` with percent progress |
 | `mac_mount` / `mac_unmount` / `fuse_mount` | device, readonly / fs | `diskutil mount [readOnly]` / `diskutil unmount`; `ntfs-3g` / `ext4fuse` mounts under `/Volumes` |
 | `smart` / `smart_selftest` | disk / disk, kind | `smartctl -j -a` (bundled or system, `-d sat` retries), else Windows reliability counters + WMI failure-prediction block, else `diskutil` SMARTStatus → normalised report with verdict; `smartctl -t short|long` (D-037) |
@@ -280,6 +288,8 @@ never offered for the boot disk or the ESP.
 | Path | Content |
 |---|---|
 | `settings.json` | `lastTab`, `window {width, height, x, y, maximized}`, `showAllDisks`, `imageDir` (last backup folder), `compress` (zstd level), `verifyAfterWrite`, `accessPrefs` (per-rung opt-outs, e.g. never offer drivers) |
+| `ventoy/<version>/` | Ventoy's `boot.img`, `core.img.xz`, `ventoy.disk.img.xz`, `version` and `MANIFEST.json` (source URL, tarball SHA-256, per-file SHA-256) |
+| `catalog.json` | Catalogue downloads: path, version, algorithm, digest, source and checksum URLs |
 | `instance.json` | `{port, pid}` of the running instance |
 | `helper/<uuid>.key` | Windows only: the session authkey, deleted once the helper has connected |
 | `journal/<jobId>.json` | Intent journal (§1); finished journals are moved to `journal/done/` and pruned after 30 days |
@@ -487,6 +497,52 @@ Every rung result is kept per partition for the session and shown on the Access 
 - **VHDX** (D-003, later): `virtdisk.CreateVirtualDisk` with
   `CREATE_VIRTUAL_DISK_FLAG_CREATE_BACKING_STORAGE` and the physical drive as source;
   restore by `Mount-DiskImage` and imaging the mounted disk.
+
+### Multiboot USB (Ventoy) and the utility catalogue (0.5.0)
+
+DiskWorks installs **Ventoy** (github.com/ventoy/Ventoy, GPL-3.0) without running
+Ventoy2Disk: Ventoy's installers are Windows- and Linux-only and need parted / mkexfatfs, and
+the layout is small and fixed. Only Ventoy's own boot files are written, fetched on request
+and checked against the release's `sha256.txt` (D-042):
+
+```
+LBA 0          boot.img[0:446] + table; 384-399 random disk UUID, 440-443 signature;
+               GPT: byte 92 = 0x22 and a protective MBR
+MBR LBA 1-2047 core.img (2047 sectors)          GPT LBA 1-33 header + entries,
+                                                    LBA 34-2047 core.img (2014 sectors),
+                                                    disk byte 17908 = 0x23; backup at the end
+partition 1    LBA 2048 .. 4 KiB aligned end, exFAT "Ventoy"   (MBR 0x07 active / GPT "Ventoy")
+partition 2    65536 sectors = 32 MiB, ventoy.disk.img          (MBR 0xEF / GPT "VTOYEFI",
+                                                                  attribute bit 63)
+```
+
+- **Install** zeroes the first and last MiB, writes the above, flushes, has the OS re-read
+  the table and formats partition 1 exFAT (`Format-Volume` / `newfs_exfat` / `mkfs.exfat`;
+  32 KiB clusters, 128 KiB above 32 GB).
+- **Update** is Ventoy's `-u`: new boot code keeping the disk UUID, new core.img keeping
+  LBA 2040-2047, new `ventoy.disk.img`, the GPT attribute fixed (`vtoycli gpt -f`);
+  partition 1 is never written.
+- **Probe**: two partitions, the first at 2048, the second 32 MiB; version from
+  `grub/grub.cfg` (`VENTOY_VERSION`) inside the FAT image, Secure Boot from
+  `EFI/BOOT/grubx64_real.efi`.
+- Verified on Linux loop devices against Ventoy 1.1.12's own `Ventoy2Disk.sh`: identical bytes
+  apart from the random IDs (MBR and GPT); booted to the Ventoy menu in QEMU with SeaBIOS
+  and OVMF; a 1.0.99 stick made by Ventoy2Disk updated to 1.1.12 with partition 1 unchanged
+  bit for bit and booting as 1.1.12.
+- Not supported: 4K-sector drives (Ventoy's own 4K variant), Secure Boot off, reserved space
+  at the end, a non-exFAT data partition at install time (an existing one is kept by update).
+
+The **ISO list** works on the mounted data partition as the user (window process): every
+`.iso .img .wim .vhd .vhdx .efi .vtoy` file (folders with `.ventoyignore` skipped, as Ventoy
+does), copy with progress and SHA-256 into a `.dwpart` file then rename, remove. Paths must
+lie under a mount point of a current partition. Mounting reuses the Access tab's open
+(udisks2 / helper mount with the user's uid / drive letter).
+
+The **utility catalogue** (D-043) never bundles or mirrors anything: each entry names the
+publisher's download and checksum files, the newest version is looked up when the dialog
+opens, and a download without a publisher checksum is refused. The file lands in
+`Downloads/DiskWorks` (`catalog.json` in the state dir remembers what was fetched) and is then
+written with the normal imaging path or copied onto a Ventoy drive.
 
 ## 10. Bundled assets and build pipeline
 

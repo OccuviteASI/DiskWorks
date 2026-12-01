@@ -556,6 +556,11 @@ class ImageJobs:
         self.state: dict = {"running": False, "kind": None, "phase": None, "progress": None, "result": None, "error": None,
                             "started": None, "finished": None, "title": ""}
         self.thread: threading.Thread | None = None
+        import dw_ventoy
+        self.ventoy = dw_ventoy.Release(self.app)
+        self.iso_copy = dw_ventoy.IsoCopy(self.app)
+        import dw_catalog
+        self.catalog = dw_catalog.Catalog(self.app)
 
     def running(self) -> bool:
         return bool(self.thread and self.thread.is_alive())
@@ -571,7 +576,24 @@ class ImageJobs:
         if path == "/api/image/targets":
             h._json(self.targets())
             return True
+        if path.startswith("/api/catalog") and self.catalog.handle_get(h, path, q):
+            return True
+        if path == "/api/ventoy/status":
+            h._json(self.ventoy_status())
+            return True
+        if path == "/api/ventoy/isos":
+            import dw_ventoy
+            h._json(dw_ventoy.list_isos(self._ventoy_mount(q.get("mount", [""])[0])))
+            return True
+        if path == "/api/ventoy/copy":
+            h._json(self.iso_copy.state)
+            return True
         return False
+
+    def ventoy_status(self) -> dict:
+        import dw_ventoy
+        return {"latest": self.ventoy.latest, "cached": dw_ventoy.cached_versions(self.app.sd), "download": self.ventoy.state,
+                "source": f"https://github.com/{dw_ventoy.REPO}"}
 
     def handle_post(self, h, path: str, body: dict) -> bool:
         if path == "/api/image/inspect":
@@ -589,6 +611,40 @@ class ImageJobs:
         if path == "/api/image/verify":
             h._json(self.start("image_verify", body, "Verifying"))
             return True
+        if path.startswith("/api/catalog") and self.catalog.handle_post(h, path, body):
+            return True
+        if path == "/api/ventoy/check":
+            self.ventoy.check()
+            h._json(self.ventoy_status())
+            return True
+        if path == "/api/ventoy/fetch":
+            self.ventoy.fetch(str(body.get("version") or ""))
+            h._json(self.ventoy_status())
+            return True
+        if path == "/api/ventoy/probe":
+            h._json(self.ventoy_probe(str(body.get("disk") or "")))
+            return True
+        if path == "/api/ventoy/isos/add":
+            mount = self._ventoy_mount(str(body.get("mount") or ""))
+            h._json(self.iso_copy.start(str(body.get("path") or ""), mount, body.get("fs"), overwrite=bool(body.get("overwrite"))))
+            return True
+        if path == "/api/ventoy/isos/remove":
+            import dw_ventoy
+            mount = self._ventoy_mount(str(body.get("mount") or ""))
+            dw_ventoy.remove_iso(mount, str(body.get("rel") or ""))
+            self.app.info(f"Removed {body.get('rel')} from the Ventoy drive")
+            h._json(dw_ventoy.list_isos(mount))
+            return True
+        if path == "/api/ventoy/copy/cancel":
+            self.iso_copy.cancel.set()
+            h._json({"ok": True})
+            return True
+        if path == "/api/ventoy/install":
+            h._json(self.start("ventoy_install", body, "Installing Ventoy"))
+            return True
+        if path == "/api/ventoy/update":
+            h._json(self.start("ventoy_update", body, "Updating Ventoy"))
+            return True
         if path == "/api/image/cancel":
             self.jobs.cancel_all()
             h._json({"ok": True})
@@ -605,10 +661,30 @@ class ImageJobs:
                         "letters": [p["letter"] + ":" for p in d["partitions"] if p.get("letter")] +
                                    [m for p in d["partitions"] for m in (p.get("mountpoints") or []) if not m.endswith(":\\")],
                         "partitions": [{"id": p["id"], "number": p["number"], "title": p.get("label") or p.get("typeName"), "size": p["size"],
-                                        "fs": p.get("fs"), "letter": p.get("letter"), "start": p["start"]} for p in d["partitions"]],
+                                        "fs": p.get("fs"), "letter": p.get("letter"), "start": p["start"],
+                                        "mount": (p["letter"] + ":\\") if p.get("letter") else ((p.get("mountpoints") or [None])[0])} for p in d["partitions"]],
                         "table": d.get("table"), "logicalSector": d.get("logicalSector")})
         out.sort(key=lambda t: (t["system"], not t["removable"], t["name"]))
         return {"targets": out, "hash": inv.get("hash")}
+
+    def _ventoy_mount(self, mount: str) -> str:
+        """Only folders where a partition of a current disk is mounted (never an arbitrary path)."""
+        inv = self.app.current_inventory()
+        mounts = {m for d in inv.get("disks", []) for p in d["partitions"] for m in (p.get("mountpoints") or [])}
+        mounts |= {p["letter"] + ":\\" for d in inv.get("disks", []) for p in d["partitions"] if p.get("letter")}
+        if not mount or mount not in mounts:
+            raise RuntimeError("That folder is not a mounted partition; open the Ventoy partition first.")
+        return mount
+
+    def ventoy_probe(self, disk_id: str) -> dict:
+        """Which Ventoy the drive carries (a short raw read through the helper)."""
+        if self.jobs.running() or self.running():
+            return {"busy": True}
+        helper = self.jobs.helper()
+        res = helper.request("ventoy_probe", {"disk": disk_id}, timeout=60)
+        res.pop("id", None)
+        res.pop("event", None)
+        return res
 
     def pick(self, body: dict) -> dict:
         kind = body.get("kind") or "open"
@@ -644,9 +720,15 @@ class ImageJobs:
                     raise RuntimeError("Confirm the target drive first.")
                 if not body.get("path"):
                     raise RuntimeError("Pick an image file first.")
+            if verb in ("ventoy_install", "ventoy_update"):
+                _guard_target(disk, False)
+                if not body.get("confirm"):
+                    raise RuntimeError("Confirm the target drive first.")
+                import dw_ventoy
+                dw_ventoy.release_files(self.app.sd, str(body.get("version") or ""))
             if verb == "image_read" and not body.get("dest"):
                 raise RuntimeError("Choose where to save the backup.")
-            args = {k: body.get(k) for k in ("path", "disk", "part", "dest", "compress", "level", "verify") if k in body}
+            args = {k: body.get(k) for k in ("path", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
             self.events.clear()
             self.state = {"running": True, "kind": verb, "phase": "start", "progress": None, "result": None, "error": None,
                           "started": time.time(), "finished": None, "title": title, "disk": disk["name"], "model": disk.get("model")}

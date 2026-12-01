@@ -39,6 +39,11 @@ def verbs(helper) -> dict:
         out.update(dw_smart.helper_verbs(helper))
     except ImportError:
         pass
+    try:
+        import dw_ventoy
+        out.update(dw_ventoy.helper_verbs(helper))
+    except ImportError:
+        pass
     return out
 
 
