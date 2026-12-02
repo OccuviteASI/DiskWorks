@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.4 - 2026-12-02
+
+- **Multiboot USB:** *Add ISO…*, *Downloads…* and *Refresh* now sit at the top of the
+  stick's ISO list instead of below it, together with the copy progress, so they stay in
+  reach however many ISOs are on the stick.
+
 ## 0.5.3 - 2026-12-02
 
 - **New: operating systems.** *Downloads…* (Write mode and the Ventoy view) now lists

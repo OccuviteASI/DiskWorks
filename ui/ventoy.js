@@ -118,14 +118,8 @@ function vtIsoCard(t) {
   const L = VT.isosFor === vtKey(t) ? VT.isos : null;
   if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
   if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
-  const used = L.total - L.free;
-  h += `<div class="row wrap"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
-    <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
-  if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
-  else h += `<div class="tablewrap"><table class="grid"><thead><tr><th>File</th><th class="num">Size</th><th></th></tr></thead><tbody>${L.files.map(f =>
-    `<tr><td>${esc(f.rel)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right"><button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap" style="margin-top:10px"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
+  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
@@ -133,6 +127,12 @@ function vtIsoCard(t) {
     if (c.error) h += `<div class="error">${esc(c.error)}</div>`;
     else if (c.sha256 && !c.running) h += `<div class="hint">SHA-256 <code>${esc(c.sha256)}</code></div>`;
   }
+  const used = L.total - L.free;
+  h += `<div class="row wrap" style="margin-top:12px"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
+    <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
+  if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
+  else h += `<div class="tablewrap"><table class="grid"><thead><tr><th>File</th><th class="num">Size</th><th></th></tr></thead><tbody>${L.files.map(f =>
+    `<tr><td>${esc(f.rel)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right"><button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
   return h;
 }
 
