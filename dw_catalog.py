@@ -227,6 +227,22 @@ EXTRA_CATALOG = [
 ]
 CATALOG += EXTRA_CATALOG
 
+# TrueNAS (0.5.9): the stable ISO is linked from TrueNAS' download page; previews come from the
+# head of download.sys.truenas.net's listing (the -BETA / -RC folders sort first, so the first
+# megabyte of the 11 MB page holds them). Each ISO has a <file>.sha256 holding just the hash.
+CATALOG += [
+    {"id": "truenas", "group": "os", "name": "TrueNAS Community Edition", "licence": "free software", "home": "https://www.truenas.com/truenas-community-edition/",
+     "blurb": "Network storage (NAS) on ZFS, with apps and virtual machines — the newest stable release.",
+     "find": {"kind": "pagelinks", "url": "https://www.truenas.com/download-truenas-community-edition/",
+              "re": r"(https://download\.sys\.truenas\.net/[\w./-]+/TrueNAS(?:-SCALE)?-(?P<v>\d+\.\d+(?:\.\d+)*)\.iso)\b"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^truenas(?:-scale)?-(?P<v>\d+\.\d+(?:\.\d+)*)\.iso$"},
+    {"id": "truenas-beta", "group": "os", "name": "TrueNAS (beta / release candidate)", "licence": "free software", "home": "https://www.truenas.com/",
+     "blurb": "The next TrueNAS release, as a beta or release candidate: for trying it out, not for data you rely on.",
+     "find": {"kind": "pagelinks", "url": "https://download.sys.truenas.net/", "limit": 1 << 20,
+              "re": r'href="(TrueNAS(?:-SCALE)?-[\w]+-(?:BETA|RC)/[\w.-]+/TrueNAS(?:-SCALE)?-(?P<v>\d+\.\d+\.\d+-(?:BETA|RC)\.\d+)\.iso)"'},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^truenas(?:-scale)?-(?P<v>\d+\.\d+\.\d+-(?:beta|rc)\.\d+)\.iso$"},
+]
+
 
 # How each utility's file is recognised on a Ventoy stick it was copied to by hand (lower-case
 # file name; group v, or mver built from the groups, is the version when the name carries one).
@@ -411,6 +427,15 @@ def latest(entry: dict) -> dict:
         x = max(items, key=lambda x: int(x["version"]))
         return {"version": str(x["version"]), "tag": None, "url": x["link"], "name": os.path.basename(urllib.parse.urlparse(x["link"]).path),
                 "sums": [], "digest": ["sha256", x["sha256"], f["url"]], "size": int(x.get("size") or 0) or None}
+    if f["kind"] == "pagelinks":           # the newest ISO linked from a page; its checksum is <file>.sha256
+        found = {}
+        for m in re.finditer(f["re"], _text(f["url"], limit=f.get("limit", 4 << 20))):
+            found[urllib.parse.urljoin(f["url"], m.group(1))] = m.group("v")
+        if not found:
+            raise RuntimeError(f"{f['url']} links no {entry['name']} ISO.")
+        url = max(found, key=lambda u: vkey(found[u]))
+        return {"version": found[url], "tag": None, "url": url, "name": os.path.basename(urllib.parse.urlparse(url).path),
+                "sums": [url + ".sha256"]}
     if f["kind"] == "vendor":              # made with the vendor's own app; nothing to download
         return {"version": None, "tag": None, "url": None, "name": None, "sums": [], "vendor": True}
     if f["kind"] == "popapi":              # System76's build API: newest series that answers, link + SHA-256
@@ -472,6 +497,10 @@ def find_checksum(rel: dict) -> tuple[str, str, str]:
             tried.append(f"{u} ({getattr(e, 'code', None) or getattr(e, 'reason', None) or e})")
             continue
         got = parse_sums_sections(txt, rel["name"])
+        bare = txt.strip().lower()
+        if not got and re.fullmatch(r"[0-9a-f]{64}|[0-9a-f]{128}", bare) and \
+                os.path.basename(urllib.parse.urlparse(u).path).lower() in (rel["name"].lower() + ".sha256", rel["name"].lower() + ".sha512"):
+            got = (DIGEST_LEN[len(bare)], bare)       # <file>.sha256 holding just the hash
         if got:
             return got[0], got[1], u
         tried.append(f"{u} (no checksum for {rel['name']})")

@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  # queue, never cancel: a cancelled build leaves its version as a half-finished pre-release
+  cancel-in-progress: false
 
 jobs:
   release:

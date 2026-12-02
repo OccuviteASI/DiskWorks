@@ -143,9 +143,22 @@ check(c.parse_sums_sections("# comment\n2206b05c1c7a8ec7a7a4356dd5f811e19c8081d7
 check(c.parse_sums("SHA256 (FD14-LiteUSB.zip) = " + "ab" * 32, "FD14-LiteUSB.zip") == ("sha256", "ab" * 32), "BSD style 'SHA256 (file) = hex'")
 check(c.parse_sums_sections("ab" * 32 + "  other.iso\n", "wanted.iso") is None, "no line for the file -> none (the download is refused)")
 check(max(["1.8.1-3", "1.8.1-6", "1.8.0-9"], key=c.vkey) == "1.8.1-6" and max(["2.06s4", "2.06s10"], key=c.vkey) == "2.06s10", "version order")
-check(all(set(e["use"]) <= {"ventoy", "write"} and (e["sums"] or e.get("pick") or e["find"]["kind"] in ("json", "page", "popapi", "vendor")) for e in c.CATALOG),
+check(all(set(e["use"]) <= {"ventoy", "write"} and (e["sums"] or e.get("pick") or e["find"]["kind"] in ("json", "page", "popapi", "vendor", "pagelinks")) for e in c.CATALOG),
       "every catalogue entry has a checksum source (files, the publisher's list, Fedora's / Pop!_OS' JSON, Microsoft's page; vendor-made media are not downloaded)")
 check(len({e["id"] for e in c.CATALOG}) == len(c.CATALOG), "catalogue ids are unique")
+# a checksum file holding just the hash (TrueNAS) counts only when it is named after the image
+_orig_text = c._text
+c._text = lambda u, limit=0: "af5c8cea73d6258429aa0cad4b1a30732bd85db36b1ce9ce14a55be8f419d7bc\n"
+check(c.find_checksum({"name": "TrueNAS-SCALE-25.10.8.iso", "sums": ["https://x/y/TrueNAS-SCALE-25.10.8.iso.sha256"]})[:2] == ("sha256", "af5c8cea73d6258429aa0cad4b1a30732bd85db36b1ce9ce14a55be8f419d7bc"), "bare hash in <file>.sha256 accepted")
+try:
+    c.find_checksum({"name": "TrueNAS-SCALE-25.10.8.iso", "sums": ["https://x/y/SHA256SUMS"]})
+    check(False, "bare hash in a file not named after the image refused")
+except RuntimeError:
+    check(True, "bare hash in a file not named after the image refused")
+c._text = _orig_text
+tn = next(e for e in c.CATALOG if e["id"] == "truenas"); tb = next(e for e in c.CATALOG if e["id"] == "truenas-beta")
+check(re.match(tn["match"], "truenas-scale-25.10.8.iso") and not re.match(tn["match"], "truenas-26.0.0-beta.3.iso")
+      and re.match(tb["match"], "truenas-26.0.0-beta.3.iso"), "TrueNAS stable / beta file names kept apart")
 mt = next(e for e in c.CATALOG if e["id"] == "memtest86plus")
 check(re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.iso.zip") and not re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.grub.iso.zip")
       and not re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_arm64.iso.zip"), "Memtest86+ 9.00: the x86-64 ISO zip, not the grub / ARM ones")

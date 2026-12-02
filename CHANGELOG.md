@@ -4,6 +4,18 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.9 - 2026-12-02
+
+- **New: TrueNAS** in *Downloads…* → *Operating systems*:
+  - **TrueNAS Community Edition**, the newest stable release (25.10.8 today), as linked from
+    TrueNAS' download page. It moves to the next release by itself once TrueNAS publishes it.
+  - **TrueNAS (beta / release candidate)**, the newest preview build (27.0.0-RC.1 today),
+    for trying the next release.
+  - Both are checked against the SHA-256 TrueNAS publishes beside each ISO, and an older
+    TrueNAS ISO on a stick shows its update like the others.
+- Releases are built one after another: a new release no longer cancels the one still being
+  built (that left 0.5.6 and 0.5.7 as unfinished pre-releases on GitHub).
+
 ## 0.5.8 - 2026-12-02
 
 - **The stick's ISO list is split into sections:** *Bootable utilities*, *Operating systems*,
