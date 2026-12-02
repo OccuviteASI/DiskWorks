@@ -4,6 +4,14 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.10 - 2026-12-02
+
+- **Fix (updates):** the update check also asks GitHub for its latest release directly. GitHub's
+  release list — the only thing DiskWorks read before — left 0.5.9 out for over half an hour
+  after it was published (while GitHub's "latest release" already named it), so 0.5.8 kept
+  saying it was up to date. A release found that way is checked like any other (full release,
+  this platform's file, SHA-256).
+
 ## 0.5.9 - 2026-12-02
 
 - **New: TrueNAS** in *Downloads…* → *Operating systems*:

@@ -43,6 +43,7 @@ import urllib.request
 REPO = "OccuviteASI/DiskWorks"
 CHECK_EVERY = 30 * 60      # while running, so the header's Update now button shows up
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 RAW = f"https://raw.githubusercontent.com/{REPO}"
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
@@ -192,6 +193,15 @@ def _get(url: str, timeout: float = 30.0, accept: str = "application/vnd.github+
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def with_latest(releases: list, latest: dict | None) -> list:
+    """GitHub's release list can miss a release that its /releases/latest already returns
+    (0.5.9 was missing from the list for over half an hour): add it when it is not there."""
+    out = list(releases or [])
+    if isinstance(latest, dict) and latest.get("tag_name") and not any(isinstance(r, dict) and r.get("tag_name") == latest["tag_name"] for r in out):
+        out.append(latest)
+    return out
+
+
 def pick_release(releases: list, current: str, tag: str) -> dict | None:
     """The newest full release (not draft, not pre-release) that carries this platform's binary."""
     best = None
@@ -291,6 +301,12 @@ class Updater:
             api = os.environ.get("DISKWORKS_UPDATE_API") or API      # a local mirror for testing the updater
             with _get(api) as r:
                 releases = json.loads(r.read().decode("utf-8"))
+            if not os.environ.get("DISKWORKS_UPDATE_API"):
+                try:
+                    with _get(API_LATEST) as r:
+                        releases = with_latest(releases, json.loads(r.read().decode("utf-8")))
+                except (urllib.error.URLError, OSError, ValueError):
+                    pass                                  # the list alone still works
             rel = pick_release(releases, self.state["current"], platform_tag())
             self.app.settings["updateChecked"] = time.time()
             self.app.save_settings()

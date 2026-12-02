@@ -51,6 +51,13 @@ check(u.pick_release([rel("0.9.0", tags=("win64",))], "0.3.3", "linux-x86_64") i
 check(u.pick_release([rel("0.4.1", pre=True)], "0.3.3", "win64") is None, "pre-releases (still building) are never offered")
 check(u.pick_release([], "0.3.3", "win64") is None and u.pick_release(None, "0.3.3", "win64") is None, "empty / missing list")
 
+print("a release missing from GitHub's list")
+lst = [rel("0.5.8"), rel("0.5.5")]
+merged = u.with_latest(lst, rel("0.5.9"))
+check(u.pick_release(merged, "0.5.8", "win64")["version"] == "0.5.9", "the release /releases/latest returns is offered even when the list lacks it")
+check(len(u.with_latest(lst, rel("0.5.8"))) == 2 and u.with_latest(lst, None) == lst and u.with_latest(lst, {"message": "Not Found"}) == lst, "no duplicates; nothing added for no / an error answer")
+check(u.pick_release(u.with_latest(lst, rel("0.5.9", pre=True)), "0.5.8", "win64")["version"] == "0.5.8", "a pre-release from /latest is still never offered")
+
 print("release notes between versions")
 cl = "# Changelog\n\nintro\n\n## 0.4.1 - x\n- c\n\n## 0.4.0 - y\n- b\n\n## 0.3.3 - z\n- a\n"
 n = u.notes_between(cl, "0.3.3", "0.4.0")
