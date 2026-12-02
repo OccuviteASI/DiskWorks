@@ -557,6 +557,14 @@ DiskWorks reads that page's SHA-256 table and checks the file (`/api/catalog/che
 *Keep old versions* an update does not remove the previous file. Memtest86+ on a stick is put
 in `ventoy/ventoy.json` → `auto_memdisk` (Ventoy boots it only in memdisk mode on BIOS).
 
+0.5.5: more entry kinds — `popapi` (System76's build API), `vendor` (Acronis / Macrium: made
+with the vendor's app, never downloaded), `pick.version = "modified"` (Bazzite: one file name, the
+build's Last-Modified date is the version). `identify_files(mount)` names every boot file on a
+stick from the stick record, the entry's file-name pattern or its ISO volume label (`label`,
+read at 32808), and `/api/catalog/identify` feeds the ISO list's *What it is* column. *Keep* is per
+file: `ventoy/diskworks-keep.json` on the stick, `keep` in the local index; an update replaces the
+file it updates unless that file is marked.
+
 ## 10. Bundled assets and build pipeline
 
 What ships today. Planned bundles are listed separately below; `fetch-helpers.py` is the

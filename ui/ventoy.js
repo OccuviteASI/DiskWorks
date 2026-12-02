@@ -4,7 +4,7 @@
    from github.com/ventoy/Ventoy, downloaded on request and checked against the release's
    sha256.txt (dw_ventoy.py). */
 
-const VT = { status: null, checked: false, probe: {}, probing: null, isos: null, isosFor: null, style: 'mbr', copyTimer: null, dlTimer: null };
+const VT = { ident: {}, newest: {}, updTimer: null, upd: {}, status: null, checked: false, probe: {}, probing: null, isos: null, isosFor: null, style: 'mbr', copyTimer: null, dlTimer: null };
 
 const vtLatest = () => VT.status?.latest?.version || null;
 const vtReady = () => (VT.status?.cached || []).slice(-1)[0] || null;      // newest downloaded
@@ -55,6 +55,76 @@ async function vtLoadIsos(t) {
   if (!p?.mount) { VT.isos = null; VT.isosFor = null; return; }
   const r = await api('/api/ventoy/isos?mount=' + encodeURIComponent(p.mount));
   VT.isos = r.error ? { error: r.error } : r; VT.isosFor = vtKey(t);
+  // what each file is (record on the stick, file name or ISO label) and the newest release of it
+  const id = await api('/api/catalog/identify?drive=' + encodeURIComponent(p.mount));
+  VT.ident = Object.fromEntries((id.files || []).map(f => [f.rel, f]));
+  const ids = [...new Set((id.files || []).filter(f => f.id && !VT.newest[f.id]).map(f => f.id))];
+  ids.forEach(async eid => {
+    VT.newest[eid] = { looking: true };
+    VT.newest[eid] = await api('/api/catalog/lookup', { id: eid, cached: true });
+    if (IM.mode === 'ventoy' && VT.isosFor === vtKey(t)) vtPaintIsos(t);
+  });
+}
+
+function vtPaintIsos(t) {
+  const box = $('#vtIsos'); if (box && IM.mode === 'ventoy') { box.innerHTML = vtIsoCard(t); wireVentoy(t); }
+}
+
+/* one file's status: is the newest release of what it is on the stick? */
+function vtFileState(f) {
+  const it = VT.ident[f.rel];
+  if (!it?.id) return { known: false, it };
+  const lt = VT.newest[it.id] || {};
+  if (lt.looking) return { known: true, it, looking: true };
+  if (lt.vendor) return { known: true, it, vendor: true };
+  if (lt.error || !lt.version) return { known: true, it, error: lt.error };
+  const same = it.version && !it.unknown ? String(it.version).toLowerCase() === String(lt.version).toLowerCase()
+    : !it.unknown && String(it.file).toLowerCase() === String(lt.name || '').toLowerCase();
+  // several versions of one product kept side by side: only the newest of them counts as current
+  return { known: true, it, lt, current: same, manual: lt.manual };
+}
+function vtWhat(f) {
+  const st = vtFileState(f), it = st.it, up = VT.upd[it?.id];
+  if (!st.known) {
+    const q = encodeURIComponent(`${(it?.label || f.rel.split('/').pop()).replace(/\.iso$/i, '')} iso download`);
+    return `<span class="soft">not in DiskWorks' list${it?.label ? ` · label “${esc(it.label)}”` : ''}</span> · <a href="https://duckduckgo.com/?q=${q}" target="_blank" rel="noopener">find it on the web ↗</a>`;
+  }
+  let h = `<b>${esc(it.name)}</b> ${it.version && !it.unknown ? esc(it.version) : '<span class="soft">(version not known)</span>'}`;
+  if (it.by === 'label') h += ' <span class="soft" title="Recognised by the ISO\'s volume label">· by its label</span>';
+  if (up && !['done', 'error'].includes(up.phase)) return h + ` · <span class="hint">${up.phase === 'queued' ? 'update waiting…' : `updating${up.size ? ' · ' + Math.round(100 * up.done / up.size) + ' %' : '…'}`}</span>`;
+  if (up?.phase === 'error') h += ` · <span class="warn-text">${esc(up.error)}</span>`;
+  if (st.looking) return h + ' · <span class="soft">checking for a newer one…</span>';
+  if (st.vendor) return h + ' · <span class="soft">made with the vendor\'s app</span>';
+  if (st.error) return h + ` · <span class="soft">newest unknown</span>`;
+  if (st.current) return h + ' · <span class="good-text">✓ newest</span>';
+  if (st.manual) return h + ` · <span class="warn-text">newer: ${esc(st.lt.version)}</span> <span class="soft">(download it from Microsoft's page, then Downloads… → Check a downloaded ISO)</span>`;
+  return h + ` · <span class="warn-text">${it.unknown ? 'newest' : 'newer'}: ${esc(st.lt.version)}</span>`;
+}
+/* the files whose product has a newer release DiskWorks can fetch (one per product) */
+function vtUpdatable() {
+  const files = VT.isos?.files || [];
+  const newestOnStick = {};
+  for (const f of files) { const st = vtFileState(f); if (st.known && st.current) newestOnStick[st.it.id] = true; }
+  const out = {};
+  for (const f of files) {
+    const st = vtFileState(f);
+    if (st.known && st.lt && !st.current && !st.manual && !st.vendor && !newestOnStick[st.it.id] && !out[st.it.id]) out[st.it.id] = f;
+  }
+  return out;
+}
+async function vtUpdate(t, ids) {
+  const p = vtDataPart(t);
+  const r = await api('/api/catalog/fetch', { ids, drive: p.mount });
+  if (r.error) { toast(r.error, 6000); return; }
+  Object.values(r.refused || {}).forEach(m => toast(m, 6000));
+  clearInterval(VT.updTimer);
+  const tick = async () => {
+    const s = await api('/api/catalog/state'); if (s.error) return;
+    VT.upd = Object.fromEntries((s.jobs || []).filter(j => j.drive).map(j => [j.id, j]));
+    if (!s.running) { clearInterval(VT.updTimer); VT.newest = {}; await vtLoadIsos(t); }
+    vtPaintIsos(t);
+  };
+  VT.updTimer = setInterval(tick, 1000); tick();
 }
 
 function vtReleaseCard() {
@@ -119,7 +189,7 @@ function vtIsoCard(t) {
   if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
   if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
+  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}</div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
@@ -131,8 +201,10 @@ function vtIsoCard(t) {
   h += `<div class="row wrap" style="margin-top:12px"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
     <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
   if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
-  else h += `<div class="tablewrap"><table class="grid"><thead><tr><th>File</th><th class="num">Size</th><th></th></tr></thead><tbody>${L.files.map(f =>
-    `<tr><td>${esc(f.rel)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right"><button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
+  else h += `<div class="tablewrap"><table class="grid isos"><thead><tr><th>File</th><th>What it is</th><th class="num">Size</th><th title="Keep the file when its update is downloaded">Keep</th><th></th></tr></thead><tbody>${L.files.map(f => {
+    const upd = vtUpdatable(), st = vtFileState(f);
+    const canUpd = st.known && upd[st.it.id] === f;
+    return `<tr><td>${esc(f.rel)}</td><td class="what">${vtWhat(f)}</td><td class="num">${fmtBytes(f.size)}</td><td><label class="keep-tg" title="Keep ${esc(f.rel)} when its update is downloaded (otherwise the update replaces it)"><input type="checkbox" data-vtkeep="${esc(f.rel)}" ${VT.ident[f.rel]?.keep ? 'checked' : ''}><span></span></label></td><td style="text-align:right;white-space:nowrap">${canUpd ? `<button class="btn small primary" data-vtupd="${esc(st.it.id)}" title="Download ${esc(st.lt.version)} from the publisher onto the drive; ${VT.ident[f.rel]?.keep ? 'this file is marked Keep, so it stays' : 'it replaces this file once it has been checked'}">Update</button> ` : ''}<button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`; }).join('')}</tbody></table></div>`;
   return h;
 }
 
@@ -181,7 +253,15 @@ function wireVentoy(t) {
     if (r.error) { toast(r.error, 6000); return; }
     await loadTargets(); VT.isosFor = null; renderImage();
   });
-  $('#vtRefreshIsos')?.addEventListener('click', async () => { await loadTargets(); VT.isosFor = null; renderImage(); });
+  $('#vtRefreshIsos')?.addEventListener('click', async () => { await loadTargets(); VT.isosFor = null; VT.newest = {}; renderImage(); });
+  $$('[data-vtkeep]').forEach(c => c.addEventListener('change', async () => {
+    const r = await api('/api/catalog/keep', { drive: vtDataPart(t).mount, rel: c.dataset.vtkeep, keep: c.checked });
+    if (r.error) { toast(r.error, 5000); c.checked = !c.checked; return; }
+    if (VT.ident[c.dataset.vtkeep]) VT.ident[c.dataset.vtkeep].keep = c.checked;
+    vtPaintIsos(t);
+  }));
+  $$('[data-vtupd]').forEach(b => b.addEventListener('click', () => vtUpdate(t, [b.dataset.vtupd])));
+  $('#vtUpdAll')?.addEventListener('click', () => vtUpdate(t, Object.keys(vtUpdatable())));
   $$('[data-vtrm]').forEach(b => b.addEventListener('click', async () => {
     const rel = b.dataset.vtrm;
     if (!confirm(`Remove ${rel} from the Ventoy drive?`)) return;

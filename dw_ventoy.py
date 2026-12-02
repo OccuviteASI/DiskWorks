@@ -798,5 +798,7 @@ def remove_iso(mount: str, rel: str) -> None:
                 rec.pop(k)
             dw_catalog.write_stick_record(mount, rec)
         dw_catalog.ventoy_memdisk(mount, remove=rel_n)
+        if rel_n in dw_catalog.read_keep(mount):
+            dw_catalog.set_keep(mount, rel_n, False)
     except (OSError, ValueError):
         pass

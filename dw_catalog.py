@@ -172,6 +172,62 @@ OS_CATALOG = [
 CATALOG += OS_CATALOG
 
 
+# Gaming distributions, Kali, Clonezilla (0.5.5) and rescue media made with a vendor's own app.
+EXTRA_CATALOG = [
+    {"id": "clonezilla", "name": "Clonezilla Live", "licence": "GPL", "home": "https://clonezilla.org/",
+     "blurb": "Disk and partition imaging and cloning (backup, restore, mass deployment).",
+     "find": {"kind": "sf", "project": "clonezilla", "path": "/clonezilla_live_stable", "re": r"/clonezilla_live_stable/(\d+\.\d+\.\d+-\d+)/"},
+     "file": SF + "/clonezilla/clonezilla_live_stable/{v}/clonezilla-live-{v}-amd64.iso",
+     "sums": ["https://clonezilla.org/downloads/stable/data/CHECKSUMS.TXT"],
+     "use": ["ventoy", "write"], "match": r"^clonezilla-live-(?P<v>[\d.]+-\d+)-amd64\.iso$", "label": r"^(?P<v>\d+\.\d+\.\d+-\d+)-amd64$"},
+    {"id": "acronis", "name": "Acronis bootable media", "licence": "commercial", "home": "https://www.acronis.com/en/support/documentation/",
+     "blurb": "Acronis does not publish a rescue ISO to download: make one with Acronis' Rescue Media Builder (in Acronis True Image / Cyber Protect), then add that ISO here.",
+     "find": {"kind": "vendor"}, "vendor": True, "sums": [], "use": ["ventoy", "write"], "match": r"^acronis[\w .()-]*\.iso$"},
+    {"id": "macrium", "name": "Macrium Reflect rescue media", "licence": "commercial", "home": "https://www.macrium.com/products/home",
+     "blurb": "Macrium does not publish a rescue ISO to download: make one with Macrium Reflect's Rescue Media Builder (Create ISO file), then add that ISO here.",
+     "find": {"kind": "vendor"}, "vendor": True, "sums": [], "use": ["ventoy", "write"], "match": r"^(macrium|reflect)[\w .()-]*\.iso$"},
+    {"id": "pop-os", "group": "os", "name": "Pop!_OS (Intel / AMD graphics)", "licence": "free software", "home": "https://system76.com/pop/",
+     "blurb": "System76's Ubuntu-based desktop, popular for gaming.",
+     "find": {"kind": "popapi", "channel": ["generic", "intel"]},   # 26.04 calls it "generic", 24.04 "intel"
+     "sums": [], "use": ["ventoy", "write"], "match": r"^pop-os_(?P<v>[\d.]+)_amd64_(?:intel|generic)_(?P<b>\d+)\.iso$", "mver": "{v} build {b}", "label": r"^Pop_OS (?P<v>[\d.]+) amd64(?! Nvidia)"},
+    {"id": "pop-os-nvidia", "group": "os", "name": "Pop!_OS (NVIDIA graphics)", "licence": "free software", "home": "https://system76.com/pop/",
+     "blurb": "Pop!_OS with NVIDIA's driver included.",
+     "find": {"kind": "popapi", "channel": ["nvidia"]},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^pop-os_(?P<v>[\d.]+)_amd64_nvidia_(?P<b>\d+)\.iso$", "mver": "{v} build {b}", "label": r"^Pop_OS (?P<v>[\d.]+) amd64 Nvidia"},
+    {"id": "cachyos", "group": "os", "name": "CachyOS (desktop)", "licence": "free software", "home": "https://cachyos.org/",
+     "blurb": "Arch-based, tuned for performance and gaming.",
+     "find": {"kind": "series", "url": "https://mirror.cachyos.org/ISO/desktop/", "re": r'href="(\d{6})/"'},
+     "pick": {"sums": "https://mirror.cachyos.org/ISO/desktop/{v}/cachyos-desktop-linux-{v}.iso.sha256", "re": r"cachyos-desktop-linux-(?P<v>\d{6})\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^cachyos-desktop-linux-(?P<v>\d{6})\.iso$", "label": r"^COS_\d{6}$"},
+    {"id": "cachyos-handheld", "group": "os", "name": "CachyOS (handheld edition)", "licence": "free software", "home": "https://cachyos.org/",
+     "blurb": "CachyOS for the Steam Deck, ROG Ally, Legion Go and other handhelds.",
+     "find": {"kind": "series", "url": "https://mirror.cachyos.org/ISO/handheld/", "re": r'href="(\d{6})/"'},
+     "pick": {"sums": "https://mirror.cachyos.org/ISO/handheld/{v}/cachyos-handheld-linux-{v}.iso.sha256", "re": r"cachyos-handheld-linux-(?P<v>\d{6})\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^cachyos-handheld-linux-(?P<v>\d{6})\.iso$"},
+    {"id": "bazzite", "group": "os", "name": "Bazzite (desktop)", "licence": "free software", "home": "https://bazzite.gg/",
+     "blurb": "Fedora-based gaming system with Steam built in (AMD / Intel graphics).",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://download.bazzite.gg/bazzite-stable-amd64.iso-CHECKSUM", "re": r"bazzite-stable-amd64\.iso", "version": "modified"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^bazzite-stable-amd64\.iso$", "fixedname": True, "label": r"^bazzite-x86_64-stable$"},
+    {"id": "bazzite-nvidia", "group": "os", "name": "Bazzite (NVIDIA graphics)", "licence": "free software", "home": "https://bazzite.gg/",
+     "blurb": "Bazzite for PCs with recent NVIDIA graphics.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://download.bazzite.gg/bazzite-nvidia-open-stable-amd64.iso-CHECKSUM", "re": r"bazzite-nvidia-open-stable-amd64\.iso", "version": "modified"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^bazzite-nvidia-open-stable-amd64\.iso$", "fixedname": True},
+    {"id": "bazzite-deck", "group": "os", "name": "Bazzite Deck (handheld / living room)", "licence": "free software", "home": "https://bazzite.gg/",
+     "blurb": "Bazzite that boots into Steam's gaming mode, for the Steam Deck, other handhelds and HTPCs.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://download.bazzite.gg/bazzite-deck-stable-amd64.iso-CHECKSUM", "re": r"bazzite-deck-stable-amd64\.iso", "version": "modified"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^bazzite-deck-stable-amd64\.iso$", "fixedname": True},
+    {"id": "kali", "group": "os", "name": "Kali Linux (installer)", "licence": "free software", "home": "https://www.kali.org/",
+     "blurb": "Security testing and forensics distribution.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://cdimage.kali.org/current/SHA256SUMS", "re": r"kali-linux-(?P<v>[\d.]+)-installer-amd64\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^kali-linux-(?P<v>[\d.]+)-installer-amd64\.iso$", "label": r"^Kali Linux amd64"},
+]
+CATALOG += EXTRA_CATALOG
+
+
 # How each utility's file is recognised on a Ventoy stick it was copied to by hand (lower-case
 # file name; group v, or mver built from the groups, is the version when the name carries one).
 MATCH = {
@@ -186,6 +242,21 @@ MATCH = {
 }
 for _e in CATALOG:
     _e.update(MATCH.get(_e["id"], {}))
+
+LABELS = {   # ISO volume labels (read from the current ISOs): recognise renamed files
+    "gparted": r"^GParted-live$", "systemrescue": r"^RESCUE(?P<a>\d\d)(?P<b>\d\d)$",
+    "ubuntu-desktop": r"^Ubuntu (?P<v>[\d.]+) LTS amd64$", "ubuntu-server": r"^Ubuntu-Server (?P<v>[\d.]+) LTS amd64$",
+    "debian-netinst": r"^Debian (?P<v>[\d.]+) amd64 n$", "mint-cinnamon": r"^Linux Mint (?P<v>[\d.]+) Cinnamon 64-bit$",
+    "arch": r"^ARCH_\d{6}$", "rocky-minimal": r"^Rocky-(?P<a>\d+)-(?P<b>\d+)-x86_64-dvd$", "alma-minimal": r"^AlmaLinux-(?P<a>\d+)-(?P<b>\d+)-x86_64-dvd$",
+    "proxmox-ve": r"^PVE$", "fedora-workstation": r"^Fedora-WS-Live-(?P<v>\d+)", "fedora-kde": r"^Fedora-KDE-Live-(?P<v>\d+)",
+    "opensuse-tumbleweed": r"^openSUSE-Tumbleweed-DVD-x86_64", "freedos-cd": r"^FD(?P<a>\d)(?P<b>\d+)-LiveCD$",
+}
+LABEL_VER = {"freedos-cd": "{a}.{b}", "systemrescue": "{a}.{b}", "rocky-minimal": "{a}.{b}", "alma-minimal": "{a}.{b}"}
+for _e in CATALOG:
+    if _e["id"] in LABELS and not _e.get("label"):
+        _e["label"] = LABELS[_e["id"]]
+    if _e["id"] in LABEL_VER:
+        _e["lver"] = LABEL_VER[_e["id"]]
 
 
 def _get(url: str, timeout: float = 30):
@@ -296,7 +367,23 @@ def pick_from_sums(entry: dict, fill: dict) -> dict:
                            + (f" (it lists {', '.join(listed)})" if listed else "") + ".")
     name = max(found, key=lambda n: (vkey(found[n]), n))
     base = pk["dir"].format(**fill) if pk.get("dir") else url.rsplit("/", 1)[0] + "/"
-    return {"name": name, "version": found[name] or fill["v"], "url": base + name, "sums": [url]}
+    version = found[name] or fill["v"]
+    if pk.get("version") == "modified":    # one name for every build (Bazzite): the build's date is its version
+        version = modified_date(base + name) or version
+    return {"name": name, "version": version, "url": base + name, "sums": [url]}
+
+
+def modified_date(url: str) -> str | None:
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            lm = r.headers.get("Last-Modified")
+        if lm:
+            import email.utils
+            return email.utils.parsedate_to_datetime(lm).strftime("%Y-%m-%d")
+    except (urllib.error.URLError, OSError, ValueError, TypeError):
+        pass
+    return None
 
 
 def _series(f: dict) -> str:
@@ -324,6 +411,22 @@ def latest(entry: dict) -> dict:
         x = max(items, key=lambda x: int(x["version"]))
         return {"version": str(x["version"]), "tag": None, "url": x["link"], "name": os.path.basename(urllib.parse.urlparse(x["link"]).path),
                 "sums": [], "digest": ["sha256", x["sha256"], f["url"]], "size": int(x.get("size") or 0) or None}
+    if f["kind"] == "vendor":              # made with the vendor's own app; nothing to download
+        return {"version": None, "tag": None, "url": None, "name": None, "sums": [], "vendor": True}
+    if f["kind"] == "popapi":              # System76's build API: newest series that answers, link + SHA-256
+        import datetime
+        yy = datetime.date.today().year % 100
+        for series, channel in [(f"{y}.{m}", ch) for y in range(yy + 1, 21, -1) for m in ("10", "04") for ch in f["channel"]]:
+            try:
+                j = json.loads(_text(f"https://api.pop-os.org/builds/{series}/{channel}?arch=amd64"))
+            except (urllib.error.URLError, OSError, ValueError):
+                continue
+            if j.get("url") and re.fullmatch(r"[0-9a-f]{64}", str(j.get("sha_sum", ""))):
+                return {"version": f"{j['version']} build {j['build']}", "tag": None, "url": j["url"],
+                        "name": os.path.basename(urllib.parse.urlparse(j["url"]).path), "sums": [],
+                        "digest": ["sha256", j["sha_sum"], f"https://api.pop-os.org/builds/{series}/{channel}"],
+                        "size": int(j.get("size") or 0) or None}
+        raise RuntimeError(f"System76's build list has no {entry['name']} release.")
     if f["kind"] == "none":
         v = ""
     elif f["kind"] == "series":
@@ -397,12 +500,112 @@ def write_stick_record(mount: str, rec: dict) -> None:
     os.replace(path + ".dwpart", path)
 
 
+def iso_label(path: str) -> str | None:
+    """The ISO 9660 volume label (primary volume descriptor at 32768, label at +40)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(32768)
+            b = f.read(72)
+        if b[1:6] == b"CD001":
+            return b[40:72].decode("ascii", "replace").strip() or None
+    except OSError:
+        pass
+    return None
+
+
+def identify_files(mount: str) -> list[dict]:
+    """Every boot file on a Ventoy data partition, with what it is when DiskWorks knows:
+    {"rel", "file", "size", "id", "name", "version", "by" (record | name | label), "label"}."""
+    root = os.path.realpath(mount)
+    rec = read_stick_record(mount)
+    kept = read_keep(mount)
+    by_rel = {(r.get("rel") or r.get("file")): (eid, r) for eid, r in rec.items() if r.get("file")}
+    out = []
+    for cur, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("System Volume Information", "$RECYCLE.BIN")]
+        if os.path.relpath(cur, root).count(os.sep) >= 5:
+            dirs[:] = []
+        for n in names:
+            if n.startswith(".") or not n.lower().endswith((".iso", ".img", ".wim", ".vhd", ".vhdx", ".efi", ".vtoy")):
+                continue
+            p = os.path.join(cur, n)
+            rel = os.path.relpath(p, root).replace(os.sep, "/")
+            item = {"rel": rel, "file": n, "size": os.path.getsize(p), "id": None, "name": None, "version": None, "by": None, "label": None,
+                    "keep": rel in kept}
+            if rel in by_rel:
+                eid, r = by_rel[rel]
+                item.update(id=eid, version=r.get("version"), by="record")
+            else:
+                for e in CATALOG:
+                    m = re.match(e["match"], n.lower()) if e.get("match") else None
+                    if m:
+                        g = m.groupdict()
+                        item.update(id=e["id"], version=e["mver"].format(**g) if e.get("mver") else g.get("v"), by="name")
+                        if e.get("fixedname") and not item["version"]:
+                            item["unknown"] = True
+                        break
+            if n.lower().endswith(".iso"):
+                item["label"] = iso_label(p)
+            if not item["id"] and item["label"]:
+                for e in CATALOG:
+                    m = re.match(e["label"], item["label"]) if e.get("label") else None
+                    if m:
+                        g = m.groupdict()
+                        ver = e["lver"].format(**g) if e.get("lver") else g.get("v")
+                        item.update(id=e["id"], version=ver, by="label")
+                        if not ver:
+                            item["unknown"] = True       # the label names the product, not its version
+                        break
+            if item["id"]:
+                item["name"] = next(e["name"] for e in CATALOG if e["id"] == item["id"])
+            out.append(item)
+    out.sort(key=lambda x: x["rel"].lower())
+    return out
+
+
+KEEP_FILE = os.path.join("ventoy", "diskworks-keep.json")   # files the user keeps when their update arrives
+
+
+def read_keep(mount: str) -> set:
+    try:
+        with open(os.path.join(mount, KEEP_FILE), encoding="utf-8") as f:
+            v = json.load(f)
+        return {str(x) for x in v} if isinstance(v, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def set_keep(mount: str, rel: str, keep: bool) -> set:
+    rel = rel.replace(os.sep, "/").lstrip("/")
+    ks = read_keep(mount)
+    (ks.add if keep else ks.discard)(rel)
+    path = os.path.join(mount, KEEP_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".dwpart", "w", encoding="utf-8") as f:
+        json.dump(sorted(ks), f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".dwpart", path)
+    return ks
+
+
 def on_stick(mount: str) -> dict:
     """{id: {"file", "rel", "version", "by"}} for the catalogue utilities on a Ventoy data
     partition: from DiskWorks' record of what it put there, else recognised by file name
     (copied by hand; the version only when the name carries it)."""
-    root = os.path.realpath(mount)
     out = {}
+    best: dict = {}
+    for it in identify_files(mount):
+        if not it["id"]:
+            continue
+        cur = best.get(it["id"])
+        rank = (it["by"] == "record", vkey(str(it["version"] or "")))
+        if cur is None or rank > cur[0]:
+            best[it["id"]] = (rank, it)
+    for eid, (_, it) in best.items():
+        out[eid] = {k: it[k] for k in ("file", "rel", "version", "by", "keep")} | ({"unknown": True} if it.get("unknown") else {})
+    return out
+    root = os.path.realpath(mount)
     for eid, r in read_stick_record(mount).items():
         p = os.path.join(root, r.get("rel") or r.get("file") or "")
         if r.get("file") and os.path.isfile(p):
@@ -525,7 +728,7 @@ class Catalog:
     def listing(self, drive: str | None = None) -> dict:
         idx = self.index()
         stick = on_stick(drive) if drive else {}
-        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} | {"group": e.get("group", "tools"), "manual": bool(e.get("manual"))} |
+        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} | {"group": e.get("group", "tools"), "manual": bool(e.get("manual")), "vendor": bool(e.get("vendor"))} |
                             {"latest": self.found.get(e["id"]), "have": idx.get(e["id"]), "onDrive": stick.get(e["id"])}
                             for e in CATALOG], "state": self.state(), "dir": downloads_dir()}
 
@@ -535,8 +738,11 @@ class Catalog:
             raise RuntimeError("Unknown catalogue item.")
         return e
 
-    def lookup(self, eid: str) -> dict:
+    def lookup(self, eid: str, max_age: float = 0) -> dict:
         e = self.entry(eid)
+        old = self.found.get(eid)
+        if max_age and old and not old.get("error") and time.time() - old.get("checked", 0) < max_age:
+            return old
         try:
             self.found[eid] = latest(e) | {"checked": time.time()}
         except (urllib.error.URLError, OSError) as ex:
@@ -545,20 +751,22 @@ class Catalog:
             self.found[eid] = {"error": str(ex)}
         return self.found[eid]
 
-    def fetch_many(self, ids: list[str], to_drive: str | None = None, keep: bool = False) -> dict:
+    def fetch_many(self, ids: list[str], to_drive: str | None = None) -> dict:
         """Queue several downloads; the ones that cannot be queued say why (the rest still go)."""
         refused = {}
         for eid in ids:
             try:
-                self.fetch(eid, to_drive, keep)
+                self.fetch(eid, to_drive)
             except RuntimeError as ex:
                 refused[eid] = str(ex)
         return self.state() | {"refused": refused}
 
-    def fetch(self, eid: str, to_drive: str | None = None, keep: bool = False, check_path: str | None = None) -> dict:
+    def fetch(self, eid: str, to_drive: str | None = None, check_path: str | None = None) -> dict:
         """Queue a download + check into Downloads/DiskWorks, or with `to_drive` (a mounted
         Ventoy data partition, already checked by the caller) straight onto the stick."""
         e = self.entry(eid)
+        if e.get("vendor"):
+            raise RuntimeError(f"{e['name']} is made with the vendor's own app; add the ISO you made instead.")
         if e.get("manual") and not check_path:
             raise RuntimeError(f"{e['name']} is downloaded from the publisher's page; then use Check a downloaded ISO.")
         if to_drive and "ventoy" not in e["use"]:
@@ -574,6 +782,9 @@ class Catalog:
         if rel.get("error"):
             raise RuntimeError(rel["error"])
         old = on_stick(to_drive).get(eid) if to_drive else None
+        # the file being updated is kept when the user marked it Keep (on the stick), or the copy
+        # on this computer when its entry is marked Keep
+        keep = bool(old and old.get("keep")) if to_drive else bool((self.index().get(eid) or {}).get("keep"))
         if old and up_to_date(old, rel) and not check_path:
             raise RuntimeError(f"{e['name']} {rel['version']} is already on the drive.")
         with self.lock:
@@ -778,7 +989,7 @@ class Catalog:
             with self.index_lock:
                 idx = self.index()
                 prev = idx.get(e["id"])
-                idx[e["id"]] = {"path": path, "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
+                idx[e["id"]] = {"path": path, "version": rel["version"], "keep": False, "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
                 with open(self.index_file, "w", encoding="utf-8") as f:
                     json.dump(idx, f, indent=1)
             if prev and not job.get("keep"):
@@ -849,6 +1060,10 @@ class Catalog:
             drive = (q.get("drive") or [""])[0]
             h._json(self.listing(self.drive_check(drive) if drive else None))
             return True
+        if path == "/api/catalog/identify":
+            drive = self.drive_check((q.get("drive") or [""])[0])
+            h._json({"files": identify_files(drive)})
+            return True
         if path == "/api/catalog/state":
             h._json(self.state())
             return True
@@ -856,20 +1071,40 @@ class Catalog:
 
     def handle_post(self, h, path: str, body: dict) -> bool:
         if path == "/api/catalog/lookup":
-            h._json(self.lookup(str(body.get("id") or "")))
+            h._json(self.lookup(str(body.get("id") or ""), 600 if body.get("cached") else 0))
             return True
         if path == "/api/catalog/fetch":
             drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
             ids = body.get("ids") if isinstance(body.get("ids"), list) else [body.get("id")]
-            h._json(self.fetch_many([str(x) for x in ids if x], drive, bool(body.get("keep"))))
+            h._json(self.fetch_many([str(x) for x in ids if x], drive))
             return True
         if path == "/api/catalog/check":
             drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
             src = str(body.get("path") or "")
             if not os.path.isfile(src):
                 raise RuntimeError("Pick the ISO you downloaded.")
-            self.fetch(str(body.get("id") or ""), drive, bool(body.get("keep")), check_path=src)
+            self.fetch(str(body.get("id") or ""), drive, check_path=src)
             h._json(self.state())
+            return True
+        if path == "/api/catalog/keep":
+            keep = bool(body.get("keep"))
+            if body.get("drive"):
+                drive = self.drive_check(str(body["drive"]))
+                rel = str(body.get("rel") or "")
+                p = os.path.realpath(os.path.join(drive, rel))
+                if os.path.commonpath([os.path.realpath(drive), p]) != os.path.realpath(drive) or not os.path.isfile(p):
+                    raise RuntimeError("That file is not on the drive.")
+                set_keep(drive, rel, keep)
+            else:
+                eid = str(body.get("id") or "")
+                with self.index_lock:
+                    idx = self.index()
+                    if eid not in idx:
+                        raise RuntimeError("That download is not on this computer.")
+                    idx[eid]["keep"] = keep
+                    with open(self.index_file, "w", encoding="utf-8") as f:
+                        json.dump(idx, f, indent=1)
+            h._json({"ok": True, "keep": keep})
             return True
         if path == "/api/catalog/cancel":
             self.cancel(str(body["key"]) if body.get("key") else None)

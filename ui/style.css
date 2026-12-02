@@ -390,3 +390,11 @@ details.card.sub .tablewrap { margin-top: 10px; max-height: 420px; }
 .cat-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 10px; border-bottom: 1px solid var(--line); position: sticky; top: -14px; background: var(--card); z-index: 1; }
 .good-text { color: var(--good); }
 .cat-group { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+table.grid.isos td.what { white-space: normal; min-width: 220px; }
+/* per-file Keep switch */
+.keep-tg { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.keep-tg input { appearance: none; -webkit-appearance: none; width: 30px; height: 17px; border-radius: 9px; background: var(--line); position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+.keep-tg input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.keep-tg input:checked { background: var(--accent); }
+.keep-tg input:checked::after { left: 15px; }
+.keep-tg input:checked + span { color: var(--accent); font-weight: 600; }

@@ -4,6 +4,28 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.5 - 2026-12-02
+
+- **New: gaming distributions** in *Downloads…*: Pop!_OS (Intel / AMD and NVIDIA builds),
+  CachyOS (desktop and handheld editions) and Bazzite (desktop, NVIDIA, and Deck for
+  handhelds and living-room PCs). Also **Kali Linux** and **Clonezilla Live**. Each comes
+  from its publisher and is checked against the publisher's own SHA-256. Bazzite uses one
+  file name for every build, so its version is the date of the build.
+- **Acronis and Macrium Reflect rescue media:** neither vendor publishes a rescue ISO to
+  download; you make one with their app's Rescue Media Builder. Their rows link to the vendor
+  and *Add the ISO you made…* puts it on the stick.
+- Not added: **SteamOS** (Valve publishes the Steam Deck recovery images without checksums)
+  and **Nobara** (its download server does not list its files).
+- **The ISOs on a stick say what they are.** The stick's ISO list has a *What it is* column:
+  DiskWorks recognises each file by DiskWorks' own record, by its file name, or — for a renamed
+  file — by the volume label inside the ISO, then looks up the newest release at the publisher
+  and shows **✓ newest** or **newer: …** with an **Update** button, plus **Update all**.
+  Files DiskWorks does not know get a *find it on the web* link.
+- **Keep, per ISO** (replaces 0.5.3's "Keep old versions" checkbox): a switch on each ISO on
+  the stick, and on each download in the list. A file switched to *Keep* stays when its update
+  is downloaded; otherwise the update replaces it once the new one has been checked. The
+  switches are saved on the stick (`ventoy/diskworks-keep.json`), so they travel with it.
+
 ## 0.5.4 - 2026-12-02
 
 - **Multiboot USB:** *Add ISO…*, *Downloads…* and *Refresh* now sit at the top of the

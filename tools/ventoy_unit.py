@@ -143,8 +143,8 @@ check(c.parse_sums_sections("# comment\n2206b05c1c7a8ec7a7a4356dd5f811e19c8081d7
 check(c.parse_sums("SHA256 (FD14-LiteUSB.zip) = " + "ab" * 32, "FD14-LiteUSB.zip") == ("sha256", "ab" * 32), "BSD style 'SHA256 (file) = hex'")
 check(c.parse_sums_sections("ab" * 32 + "  other.iso\n", "wanted.iso") is None, "no line for the file -> none (the download is refused)")
 check(max(["1.8.1-3", "1.8.1-6", "1.8.0-9"], key=c.vkey) == "1.8.1-6" and max(["2.06s4", "2.06s10"], key=c.vkey) == "2.06s10", "version order")
-check(all(set(e["use"]) <= {"ventoy", "write"} and (e["sums"] or e.get("pick") or e["find"]["kind"] in ("json", "page")) for e in c.CATALOG),
-      "every catalogue entry has a checksum source (files, the publisher's list, Fedora's JSON, Microsoft's page)")
+check(all(set(e["use"]) <= {"ventoy", "write"} and (e["sums"] or e.get("pick") or e["find"]["kind"] in ("json", "page", "popapi", "vendor")) for e in c.CATALOG),
+      "every catalogue entry has a checksum source (files, the publisher's list, Fedora's / Pop!_OS' JSON, Microsoft's page; vendor-made media are not downloaded)")
 check(len({e["id"] for e in c.CATALOG}) == len(c.CATALOG), "catalogue ids are unique")
 mt = next(e for e in c.CATALOG if e["id"] == "memtest86plus")
 check(re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.iso.zip") and not re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.grub.iso.zip")
@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory() as d:
     c.write_stick_record(d, {"systemrescue": {"file": "systemrescue-13.03-amd64.iso", "version": "13.03"},
                              "rescuezilla": {"file": "gone.iso", "version": "2.6.2"}})
     st = c.on_stick(d)
-    check(st["gparted"] == {"file": "gparted-live-1.8.1-3-amd64.iso", "rel": "tools/gparted-live-1.8.1-3-amd64.iso", "version": "1.8.1-3", "by": "name"}, f"recognised by name in a folder: {st.get('gparted')}")
+    check(st["gparted"] == {"file": "gparted-live-1.8.1-3-amd64.iso", "rel": "tools/gparted-live-1.8.1-3-amd64.iso", "version": "1.8.1-3", "by": "name", "keep": False}, f"recognised by name in a folder: {st.get('gparted')}")
     check(st["freedos-cd"]["version"] == "1.4" and st["netbootxyz"]["version"] is None, "FreeDOS version from FD14LIVE.ISO; netboot.xyz has none in its name")
     check(st["systemrescue"]["by"] == "record" and "rescuezilla" not in st, "the stick's record wins; a recorded file that is gone is not listed")
     check(not any("diskworks.json" in f["rel"] for f in v.list_isos(d)["files"]), "Ventoy's list does not show DiskWorks' record")
