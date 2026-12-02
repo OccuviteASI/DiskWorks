@@ -151,7 +151,7 @@ function catRender() {
       ${running ? `<span class="hint">${running} in the queue</span><button class="btn small" id="catCancelAll">Cancel all</button>` : ''}
     </div>`;
   const empty = vis.length ? '' : `<p class="hint" style="margin-top:14px">Nothing matches these filters.</p>`;
-  $('#catBody').innerHTML = `<p class="hint">Downloaded from each publisher's own site and checked against the checksum the publisher publishes; a download that cannot be checked is not used. ` +
+  $('#catBody').innerHTML = catSpace(L.space) + `<p class="hint">Downloaded from each publisher's own site and checked against the checksum the publisher publishes; a download that cannot be checked is not used. ` +
     (CAT.drive ? `Downloads go straight onto the Ventoy drive (<code>${esc(CAT.drive)}</code>), one at a time so each file stays in one piece; a file shows up in Ventoy's menu once it has been checked, and an update replaces the old version only then — unless you lock it (the lock beside its name).`
                : `Files go to <code>${esc(L.dir)}</code>, up to three at a time; an update replaces the version downloaded before, unless you lock it (the lock beside its name).`) + `</p>${bar}${rows}${empty}`;
   $('#catNote').textContent = '';
@@ -227,6 +227,7 @@ function catWatch() {
   CAT.timer = setInterval(async () => {
     const s = await api('/api/catalog/state'); if (s.error) return;
     CAT.list.state = s;
+    if (s.space) { CAT.list.space = s.space; const box = $('#catSpace'); if (box) box.outerHTML = catSpace(s.space); }
     // a download finished: re-read what is on this computer / the drive
     const fresh = (s.jobs || []).filter(j => j.phase === 'done' && !CAT.seenDone.has(j.key + j.queued));
     if (fresh.length) {
@@ -242,5 +243,16 @@ function catWatch() {
 const CAT_GROUPS = { tools: 'Bootable utilities', os: 'Operating systems', gaming: 'Gaming' };
 const CAT_ORDER = Object.keys(CAT_GROUPS);
 function catGroupOf(e) { return CAT_GROUPS[e.group] ? e.group : 'tools'; }
+
+/* used / free / total of the drive the list is for, with a bar (amber from 85 %, red from 95 %) */
+function catSpace(sp) {
+  if (!sp || !sp.total) return '';
+  const pct = 100 * sp.used / sp.total;
+  const cls = pct >= 95 ? 'bad' : pct >= 85 ? 'warn' : '';
+  return `<div class="cat-space" id="catSpace">
+    <div class="row"><b>${sp.drive ? 'Ventoy drive' : 'This computer'}</b> <span class="soft">${esc(sp.path)}</span><span class="grow"></span>
+      <span><b>${fmtBytes(sp.used)}</b> used · <b>${fmtBytes(sp.free)}</b> free · ${fmtBytes(sp.total)} total</span></div>
+    <div class="spacebar ${cls}"><div style="width:${pct.toFixed(1)}%"></div></div></div>`;
+}
 
 function baseName(p) { return String(p || '').split(/[\\/]/).pop(); }

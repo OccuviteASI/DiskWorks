@@ -426,3 +426,11 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .lockbtn.on { color: var(--good); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
 .lockbtn.off { color: var(--warn); }
 .lockbtn:hover { border-color: currentColor; }
+/* drive space at the top of the downloads list */
+.cat-space { margin: 0 0 10px; font-size: 13px; }
+.cat-space .row { gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cat-space .soft { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.spacebar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 5px; }
+.spacebar > div { height: 100%; background: var(--accent); border-radius: 4px; }
+.spacebar.warn > div { background: var(--warn); }
+.spacebar.bad > div { background: var(--bad); }

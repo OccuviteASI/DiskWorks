@@ -4,6 +4,13 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.13 - 2026-12-02
+
+- **Drive space at the top of *Downloads…*:** used, free and total, with a bar (amber from
+  85 % full, red from 95 %). Opened from a Ventoy stick it shows the stick; opened from *Write
+  an image* it shows the disk that holds `Downloads/DiskWorks`. It follows running downloads
+  and deletions.
+
 ## 0.5.12 - 2026-12-02
 
 - **Keep is now a lock** right after each product's name (in the stick's ISO list and in

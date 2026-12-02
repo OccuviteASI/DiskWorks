@@ -740,6 +740,7 @@ class Catalog:
         self.lock = threading.Lock()
         self.index_lock = threading.Lock()
         self.index_file = os.path.join(app.sd, "catalog.json")
+        self.space_path, self.space_drive = None, False
         self.drive_check = lambda m: (_ for _ in ()).throw(RuntimeError("No drive."))   # set by ImageJobs
 
     def index(self) -> dict:
@@ -755,12 +756,27 @@ class Catalog:
             jobs = [{k: v for k, v in self.jobs[key].items() if not k.startswith("_")} | {"key": key} for key in self.order if key in self.jobs]
         return {"jobs": jobs, "running": any(j["phase"] not in ("done", "error") for j in jobs)}
 
+    def space(self) -> dict | None:
+        """Used / free / total of the drive the list was opened for (the Ventoy partition, or
+        the disk holding Downloads/DiskWorks)."""
+        p = self.space_path
+        while p and not os.path.exists(p):
+            p = os.path.dirname(p) if os.path.dirname(p) != p else None
+        if not p:
+            return None
+        try:
+            du = shutil.disk_usage(p)
+        except OSError:
+            return None
+        return {"path": self.space_path, "total": du.total, "used": du.total - du.free, "free": du.free, "drive": self.space_drive}
+
     def listing(self, drive: str | None = None) -> dict:
         idx = self.index()
         stick = on_stick(drive) if drive else {}
+        self.space_path, self.space_drive = (drive, True) if drive else (downloads_dir(), False)
         return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} | {"group": e.get("group", "tools"), "manual": bool(e.get("manual")), "vendor": bool(e.get("vendor"))} |
                             {"latest": self.found.get(e["id"]), "have": idx.get(e["id"]), "onDrive": stick.get(e["id"])}
-                            for e in CATALOG], "state": self.state(), "dir": downloads_dir()}
+                            for e in CATALOG], "state": self.state(), "dir": downloads_dir(), "space": self.space()}
 
     def entry(self, eid: str) -> dict:
         e = next((x for x in CATALOG if x["id"] == eid), None)
@@ -1105,7 +1121,7 @@ class Catalog:
             h._json({"files": identify_files(drive)})
             return True
         if path == "/api/catalog/state":
-            h._json(self.state())
+            h._json(self.state() | {"space": self.space()})
             return True
         return False
 
