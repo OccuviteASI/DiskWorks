@@ -116,7 +116,9 @@ function catRender() {
       action += `<a class="btn small" href="${esc(lt?.page || e.home)}" target="_blank" rel="noopener" title="Download the ISO there, then check it here">Microsoft's download page ↗</a>`;
       action += `<button class="btn small primary" data-catcheck="${esc(e.id)}" title="Pick the ISO you downloaded: DiskWorks checks it against the SHA-256 values on Microsoft's page${CAT.drive ? ' and copies it onto the drive' : ''}">Check a downloaded ISO…</button>`;
     } else {
-      if (n) action += `<button class="btn small primary" data-catone="${esc(e.id)}" title="${CAT.drive ? 'Downloads from the publisher straight onto the Ventoy drive and checks it there' : 'Downloads from the publisher and checks it'}">${n === 'update' ? (have?.unknown ? 'Replace with' : 'Update to') : 'Download'} ${esc(lt.version)}${CAT.drive ? (n === 'update' ? ' on the drive' : ' to the drive') : ''}</button>`;
+      // version and size beside the button; the buttons themselves all read Download / Update
+      if (n) action += `<span class="cat-meta" title="${lt.size ? 'Download size' : 'The publisher does not say the size before the download'}">${esc(lt.version)} · ${lt.size ? fmtBytes(lt.size) : '<span class="soft">size ?</span>'}</span>` +
+        `<button class="btn small primary catbtn" data-catone="${esc(e.id)}" title="${n === 'update' ? (have?.unknown ? 'Replace' : 'Update') + ` with ${esc(lt.version)}` : `Download ${esc(lt.version)}`}${CAT.drive ? ' straight onto the Ventoy drive (checked there)' : ' (checked against the publisher\'s checksum)'}">${n === 'update' ? 'Update' : 'Download'}</button>`;
       if (!CAT.drive && e.have) action += `<button class="btn small ${n ? '' : 'primary'}" data-catuse="${esc(e.id)}">Use ${esc(e.have.version)}</button>`;
       if (CAT.drive && !have && e.have) action += `<button class="btn small" data-catuse="${esc(e.id)}" title="Copies the copy already downloaded to this computer">Copy ${esc(e.have.version)} from this computer</button>`;
     }

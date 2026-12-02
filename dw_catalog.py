@@ -389,6 +389,25 @@ def pick_from_sums(entry: dict, fill: dict) -> dict:
     return {"name": name, "version": version, "url": base + name, "sums": [url]}
 
 
+def remote_size(url: str) -> int | None:
+    """The size of a download without fetching it: HEAD's Content-Length, else the total of a
+    one-byte range request (some mirrors answer HEAD without a length)."""
+    for method, headers in (("HEAD", {}), ("GET", {"Range": "bytes=0-0"})):
+        try:
+            req = urllib.request.Request(url, method=method, headers={"User-Agent": UA} | headers)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                cr = r.headers.get("Content-Range") or ""
+                m = re.search(r"/(\d+)$", cr)
+                if m:
+                    return int(m.group(1))
+                n = int(r.headers.get("Content-Length") or 0)
+                if method == "HEAD" and n > 1:
+                    return n
+        except (urllib.error.URLError, OSError, ValueError):
+            continue
+    return None
+
+
 def modified_date(url: str) -> str | None:
     try:
         req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": UA})
@@ -790,7 +809,10 @@ class Catalog:
         if max_age and old and not old.get("error") and time.time() - old.get("checked", 0) < max_age:
             return old
         try:
-            self.found[eid] = latest(e) | {"checked": time.time()}
+            rel = latest(e)
+            if rel.get("url") and not rel.get("size"):
+                rel["size"] = remote_size(rel["url"])     # shown beside the Download button
+            self.found[eid] = rel | {"checked": time.time()}
         except (urllib.error.URLError, OSError) as ex:
             self.found[eid] = {"error": f"Could not reach {e['name']}'s download site: {getattr(ex, 'reason', None) or ex}"}
         except RuntimeError as ex:

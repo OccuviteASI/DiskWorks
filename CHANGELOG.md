@@ -4,6 +4,14 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.14 - 2026-12-02
+
+- **Downloads list: the size of each download** is shown beside its button, with the version
+  (e.g. *26.04.1 · 2.73 GiB*). DiskWorks asks the publisher's server for the size without
+  downloading anything; when a server does not say, it shows *size ?*.
+- The buttons now just say **Download** or **Update** and are all the same width; the version
+  moved out of the button, next to the size.
+
 ## 0.5.13 - 2026-12-02
 
 - **Drive space at the top of *Downloads…*:** used, free and total, with a bar (amber from
