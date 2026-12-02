@@ -33,7 +33,8 @@ next to the version), and when you ask (*Check for updates* in Settings, What's 
 tray menu). Settings turns the automatic checks off. No telemetry.
 
 **Updates and the tray.** GitHub builds Windows, Linux and macOS binaries for every version
-(`.github/workflows/release.yml`) and publishes them on the release `v<version>`. DiskWorks
+(`.github/workflows/release.yml`; the Mac app in `mac.yml`, added when a macOS runner is free)
+and publishes them on the release `v<version>`. DiskWorks
 shows what is new, downloads its own platform's binary, checks its SHA-256, replaces itself
 and restarts. On Windows and Linux a DiskWorks icon sits in the system tray while it runs
 (Open / Update / Quit); minimizing the window hides it there, and closing can too. The options

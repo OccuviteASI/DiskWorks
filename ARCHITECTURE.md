@@ -613,16 +613,19 @@ build-mac.sh  (on the Mac: xcode-select gate -> .venv -> pip -r requirements.txt
    -> dist/mac-arm64/DiskWorks-<ver>-mac-arm64.zip (ditto -c -k --keepParent)
    macOS uses system or Homebrew tools (diskutil, hdiutil; optional brew 7zip / smartmontools).
 tools/pack_source.py -> dist/DiskWorks-src-<ver>.zip (the tree without dist/, bin/, caches)
-.github/workflows/release.yml  (GitHub, every push to main that changes more than *.md; 0.4.0)
+.github/workflows/release.yml  (GitHub, every push to main that changes more than *.md or .github/; 0.4.0)
    release: pre-release v<ver>
    -> windows-latest: fetch-helpers win64 -> smart_unit + update_unit -> build.py --no-mac
       ubuntu-24.04:   apt the tool packages -> fetch-helpers linux-tools -> mac_unit + smart_unit
                       + update_unit -> build.py --no-mac
-      macos-15:       mac_unit + smart_unit + update_unit -> build-mac.sh
       each: headless start check, upload <asset> + <asset>.sha256
-   -> publish: full release, marked latest
+   -> publish (needs release + windows + linux): full release, marked latest
+.github/workflows/mac.yml  (same trigger, its own queue; R-103)
+   macos-15: mac_unit + smart_unit + update_unit -> build-mac.sh -> headless start check
+   -> wait for release v<ver> (up to 30 min) -> upload the .zip + .sha256 + BUILD-ON-MAC.txt
    assets: DiskWorks-<ver>-win64.exe, DiskWorks-<ver>-linux-x86_64, DiskWorks-<ver>-mac-arm64.zip,
-           BUILD-ON-MAC.txt; the in-app updater (dw_update.py) reads only full releases (D-040)
+           BUILD-ON-MAC.txt; the in-app updater (dw_update.py) reads only full releases that carry
+           its own platform's file (D-040), so a Mac copy waits for the Mac upload
 build.py on Windows / Linux, after its own build (skip with --no-mac):
    -> dist/mac-arm64/DiskWorks-<ver>-mac-arm64.zip   (downloaded from the release when published)
    -> dist/mac-arm64/DiskWorks-src-<ver>.zip + BUILD-ON-MAC.txt (always)

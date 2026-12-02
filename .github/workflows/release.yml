@@ -1,14 +1,18 @@
-# Builds DiskWorks for Windows, Linux and macOS on GitHub's runners (PyInstaller cannot
+# Builds DiskWorks for Windows and Linux on GitHub's runners (PyInstaller cannot
 # cross-compile) and publishes them on the release v<version>:
-#   DiskWorks-<v>-win64.exe   DiskWorks-<v>-linux-x86_64   DiskWorks-<v>-mac-arm64.zip
-# each with a <asset>.sha256.  The release stays a pre-release until all three are built;
-# the in-app updater (dw_update.py) only offers full releases.
+#   DiskWorks-<v>-win64.exe   DiskWorks-<v>-linux-x86_64
+# each with a <asset>.sha256.  The release becomes a full release as soon as both are built.
+# The Mac app (DiskWorks-<v>-mac-arm64.zip) is built by mac.yml, on its own queue, and added to
+# the same release when a macOS runner is free: GitHub's macOS runners can wait 15-25 minutes,
+# and the Windows / Linux update should not wait for them. The in-app updater (dw_update.py)
+# only offers a full release that carries this platform's file, so a Mac copy keeps its version
+# until the Mac app is uploaded.
 name: Build and release
 
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", ".github/**"]     # a workflow-only change does not rebuild the current version
   workflow_dispatch:
 
 permissions:
@@ -143,51 +147,8 @@ jobs:
           sha256sum "$A" > "$A.sha256"
           gh release upload "v$V" "$A" "$A.sha256" --clobber
 
-  mac:
-    needs: release
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-      - name: macOS backend unit checks
-        run: |
-          python tools/mac_unit.py
-          python tools/smart_unit.py
-          python tools/update_unit.py
-          python tools/ventoy_unit.py
-      - name: Build DiskWorks.app
-        env:
-          PYTHON: python
-        run: |
-          set -o pipefail
-          if ! sh ./build-mac.sh 2>&1 | tee build.log; then
-            # surface the end of the log as an annotation (readable without log access)
-            tail -n 60 build.log | python -c "import sys; print('::error title=build-mac.sh failed::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
-            exit 1
-          fi
-      - name: Smoke-test the app headless
-        run: |
-          APP=dist/mac-arm64/DiskWorks.app/Contents/MacOS/DiskWorks
-          "$APP" --no-open --port 8799 > app.log 2>&1 &
-          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/api/ping && break; sleep 0.5; done
-          curl -sf http://127.0.0.1:8799/api/status | python -c "import json,sys; s=json.load(sys.stdin); print(s['version'], s['platform'], s['frozen']); assert s['version']=='${{ needs.release.outputs.version }}' and s['frozen']"
-          curl -sf -X POST http://127.0.0.1:8799/api/quit -d '{}' || true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          V=${{ needs.release.outputs.version }}
-          A=DiskWorks-$V-mac-arm64.zip
-          test -f "dist/mac-arm64/$A" || ditto -c -k --keepParent dist/mac-arm64/DiskWorks.app "dist/mac-arm64/$A"
-          cp "dist/mac-arm64/$A" "$A"
-          shasum -a 256 "$A" > "$A.sha256"
-          cp tools/BUILD-ON-MAC.txt .
-          gh release upload "v$V" "$A" "$A.sha256" BUILD-ON-MAC.txt --clobber
-
   publish:
-    needs: [release, windows, linux, mac]
+    needs: [release, windows, linux]          # the Mac app is added by mac.yml when it is built
     runs-on: ubuntu-24.04
     steps:
       - name: Make v${{ needs.release.outputs.version }} the latest full release

@@ -1,0 +1,73 @@
+# Builds the Mac app (DiskWorks-<v>-mac-arm64.zip + .sha256) and adds it to the release
+# v<version> that release.yml creates and publishes. On its own queue, so a macOS runner that
+# takes a while does not hold up the Windows / Linux release or the next version's build.
+name: Mac build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", ".github/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: ver
+        run: echo "version=$(sed -nE 's/^VERSION = "([^"]+)".*/\1/p' diskworks.py)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: macOS backend unit checks
+        run: |
+          python tools/mac_unit.py
+          python tools/smart_unit.py
+          python tools/update_unit.py
+          python tools/ventoy_unit.py
+      - name: Build DiskWorks.app
+        env:
+          PYTHON: python
+        run: |
+          set -o pipefail
+          if ! sh ./build-mac.sh 2>&1 | tee build.log; then
+            # surface the end of the log as an annotation (readable without log access)
+            tail -n 60 build.log | python -c "import sys; print('::error title=build-mac.sh failed::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
+            exit 1
+          fi
+      - name: Smoke-test the app headless
+        run: |
+          APP=dist/mac-arm64/DiskWorks.app/Contents/MacOS/DiskWorks
+          "$APP" --no-open --port 8799 > app.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf http://127.0.0.1:8799/api/ping && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:8799/api/status | python -c "import json,sys; s=json.load(sys.stdin); print(s['version'], s['platform'], s['frozen']); assert s['version']=='${{ steps.ver.outputs.version }}' and s['frozen']"
+          curl -sf -X POST http://127.0.0.1:8799/api/quit -d '{}' || true
+      - name: Wait for the release (release.yml creates it)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          for i in $(seq 1 60); do gh release view "v$V" >/dev/null 2>&1 && exit 0; sleep 30; done
+          echo "::error title=no release::v$V was not created within 30 minutes"; exit 1
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          A=DiskWorks-$V-mac-arm64.zip
+          test -f "dist/mac-arm64/$A" || ditto -c -k --keepParent dist/mac-arm64/DiskWorks.app "dist/mac-arm64/$A"
+          cp "dist/mac-arm64/$A" "$A"
+          shasum -a 256 "$A" > "$A.sha256"
+          cp tools/BUILD-ON-MAC.txt .
+          gh release upload "v$V" "$A" "$A.sha256" BUILD-ON-MAC.txt --clobber
