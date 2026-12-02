@@ -106,7 +106,7 @@ function catRender() {
     else if (have) ver += ` · ${CAT.drive ? 'on the drive' : 'on this computer'}: ${have.version ? esc(have.version) : '<span class="soft">version not known</span>'}` +
       (catCurrent(e) ? ' <span class="good-text">✓ up to date</span>' : have.unknown && lt?.version ? ' · <span class="soft">can be replaced with the newest</span>' : lt?.version ? ' <span class="warn-text">· update available</span>' : '');
     if (CAT.drive && !have && e.have) ver += ` · on this computer: ${esc(e.have.version)}`;
-    if (have && !e.vendor) ver += ` <label class="keep-tg" title="Keep this ${CAT.drive ? 'file on the drive' : 'download'} when an update is downloaded (otherwise the update replaces it)"><input type="checkbox" data-catkeep="${esc(e.id)}" ${have.keep ? 'checked' : ''}><span>Keep</span></label>`;
+    const lock = have && !e.vendor ? ` <button type="button" class="lockbtn ${have.keep ? 'on' : 'off'}" data-catkeep="${esc(e.id)}" aria-pressed="${!!have.keep}" title="${have.keep ? `Locked: this ${CAT.drive ? 'file on the drive' : 'download'} is kept when its update is downloaded. Click to unlock.` : `Unlocked: an update replaces this ${CAT.drive ? 'file on the drive' : 'download'}. Click to lock (keep) it.`}">${lockIcon(have.keep ? 'closed' : 'open')}</button>` : '';
     let action = '';
     if (catActive(j)) action = catProgress(j) + `<button class="btn small" data-catcancel="${esc(j.key)}">Cancel</button>`;
     else if (e.vendor) {
@@ -125,10 +125,10 @@ function catRender() {
     else if (j?.phase === 'done' && !catActive(j)) msg = `<div class="note" style="margin-top:6px">${j.replaces || j.oldVersion ? `Updated${j.oldVersion ? ' from ' + esc(j.oldVersion) : ''} to ${esc(j.version)}` : `${esc(j.version)} downloaded`}${j.drive ? ' onto the drive' : ''} and checked (${esc((j.algo || '').toUpperCase())}): <code>${esc(baseName(j.path))}</code></div>`;
     if (j?.phase === 'error') msg = `<div class="error" style="margin-top:6px">${esc(j.error)}</div>`;
     if (j?.note) msg += `<div class="warn" style="margin-top:6px">${esc(j.note)}</div>`;
-    if (e.manual && have && !catCurrent(e) && lt?.version && !catActive(j)) msg += `<div class="hint">A newer ${esc(e.name)} (${esc(lt.version)}) is out: download it from Microsoft's page and check it here; it then replaces the old one, unless that one is marked Keep.</div>`;
+    if (e.manual && have && !catCurrent(e) && lt?.version && !catActive(j)) msg += `<div class="hint">A newer ${esc(e.name)} (${esc(lt.version)}) is out: download it from Microsoft's page and check it here; it then replaces the old one, unless that one is locked.</div>`;
     return head + `<div class="cat-row"><label class="cat-chk"><input type="checkbox" data-catsel="${esc(e.id)}" ${selectable(e, n) ? '' : 'disabled'} ${CAT.sel.has(e.id) ? 'checked' : ''}
         title="${n && CAT.drive && have ? 'Select to update it, or to delete it from the drive' : n ? 'Select to download it with Download selected' : CAT.drive && have ? 'Select to delete it from the drive' : 'Nothing to download'}"></label>
-      <div class="cat-main"><b>${esc(e.name)}</b> <span class="soft">· ${esc(e.licence)} · <a href="${esc(e.home)}" target="_blank" rel="noopener">${esc(e.home.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></span>
+      <div class="cat-main"><b>${esc(e.name)}</b>${lock} <span class="soft">· ${esc(e.licence)} · <a href="${esc(e.home)}" target="_blank" rel="noopener">${esc(e.home.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></span>
         <div class="hint">${esc(e.blurb)}</div><div class="hint">${ver}</div>${msg}</div>
       <div class="cat-act">${action}</div></div>`;
   }).join('');
@@ -152,8 +152,8 @@ function catRender() {
     </div>`;
   const empty = vis.length ? '' : `<p class="hint" style="margin-top:14px">Nothing matches these filters.</p>`;
   $('#catBody').innerHTML = `<p class="hint">Downloaded from each publisher's own site and checked against the checksum the publisher publishes; a download that cannot be checked is not used. ` +
-    (CAT.drive ? `Downloads go straight onto the Ventoy drive (<code>${esc(CAT.drive)}</code>), one at a time so each file stays in one piece; a file shows up in Ventoy's menu once it has been checked, and an update replaces the old version only then — unless you switch <b>Keep</b> on for it.`
-               : `Files go to <code>${esc(L.dir)}</code>, up to three at a time; an update replaces the version downloaded before, unless you switch <b>Keep</b> on for it.`) + `</p>${bar}${rows}${empty}`;
+    (CAT.drive ? `Downloads go straight onto the Ventoy drive (<code>${esc(CAT.drive)}</code>), one at a time so each file stays in one piece; a file shows up in Ventoy's menu once it has been checked, and an update replaces the old version only then — unless you lock it (the lock beside its name).`
+               : `Files go to <code>${esc(L.dir)}</code>, up to three at a time; an update replaces the version downloaded before, unless you lock it (the lock beside its name).`) + `</p>${bar}${rows}${empty}`;
   $('#catNote').textContent = '';
 
   const go = async ids => {
@@ -176,11 +176,11 @@ function catRender() {
   $('#catExpand')?.addEventListener('click', ev => { ev.preventDefault(); saveFold(new Set()); });
   $$('[data-catsel]').forEach(c => c.addEventListener('change', () => { c.checked ? CAT.sel.add(c.dataset.catsel) : CAT.sel.delete(c.dataset.catsel); catRender(); }));
   $$('[data-catone]').forEach(b => b.addEventListener('click', () => go([b.dataset.catone])));
-  $$('[data-catkeep]').forEach(c => c.addEventListener('change', async () => {
-    const e = CAT.list.entries.find(x => x.id === c.dataset.catkeep), h = catHave(e);
-    const r = await api('/api/catalog/keep', CAT.drive ? { drive: CAT.drive, rel: h.rel, keep: c.checked } : { id: e.id, keep: c.checked });
-    if (r.error) { toast(r.error, 5000); c.checked = !c.checked; return; }
-    h.keep = c.checked; catRender();
+  $$('[data-catkeep]').forEach(c => c.addEventListener('click', async () => {
+    const e = CAT.list.entries.find(x => x.id === c.dataset.catkeep), h = catHave(e), keep = !h.keep;
+    const r = await api('/api/catalog/keep', CAT.drive ? { drive: CAT.drive, rel: h.rel, keep } : { id: e.id, keep });
+    if (r.error) { toast(r.error, 5000); return; }
+    h.keep = keep; catRender();
   }));
   $$('[data-catmade]').forEach(b => b.addEventListener('click', async () => {
     const pk = await api('/api/image/pick', { kind: 'open' });
@@ -202,7 +202,7 @@ function catRender() {
   $('#catSel')?.addEventListener('click', () => go(selDl));
   $('#catDel')?.addEventListener('click', async () => {
     const files = selDel.map(e => catHave(e).rel);
-    if (!confirm(`Delete ${files.length === 1 ? 'this file' : `these ${files.length} files`} from the Ventoy drive?\n\n${files.join('\n')}\n\nThis cannot be undone (switched-on Keep does not protect against deleting).`)) return;
+    if (!confirm(`Delete ${files.length === 1 ? 'this file' : `these ${files.length} files`} from the Ventoy drive?\n\n${files.join('\n')}\n\nThis cannot be undone (a lock does not protect against deleting).`)) return;
     const r = await api('/api/ventoy/isos/remove', { mount: CAT.drive, rels: files });
     if (r.error) { toast(r.error, 6000); return; }
     const failed = Object.entries(r.failed || {});

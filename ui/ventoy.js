@@ -88,7 +88,7 @@ function vtGroupRow(g, files) {
   const inG = files.filter(f => vtGroupOf(f) === g);
   const upd = new Set(Object.values(vtUpdatable())).size ? inG.filter(f => Object.values(vtUpdatable()).includes(f)).length : 0;
   const size = inG.reduce((a, f) => a + f.size, 0);
-  return `<tr class="grp ${shut ? 'shut' : ''}" data-vtfold="${g}" title="Click to ${shut ? 'expand' : 'collapse'}"><td colspan="6"><span class="fold">${shut ? '▸' : '▾'}</span>${VT_GROUPS[g]} <span class="soft">(${inG.length} · ${fmtBytes(size)}${upd ? ` · ${upd} update${upd > 1 ? 's' : ''}` : ''})</span></td></tr>`;
+  return `<tr class="grp ${shut ? 'shut' : ''}" data-vtfold="${g}" title="Click to ${shut ? 'expand' : 'collapse'}"><td colspan="5"><span class="fold">${shut ? '▸' : '▾'}</span>${VT_GROUPS[g]} <span class="soft">(${inG.length} · ${fmtBytes(size)}${upd ? ` · ${upd} update${upd > 1 ? 's' : ''}` : ''})</span></td></tr>`;
 }
 
 function vtPaintIsos(t) {
@@ -110,7 +110,7 @@ function vtUpdAllRow(t) {
     const looking = Object.values(VT.newest).some(x => x?.looking);
     const busy = Object.values(VT.upd || {}).some(j => !['done', 'error'].includes(j.phase));
     if (busy) { btn = 'disabled'; hint = 'Updating ISOs…'; }
-    else if (n) { btn = ''; hint = `${n} ISO${n > 1 ? 's have' : ' has'} a newer release; each is downloaded from its publisher, checked, then replaces the old one (unless it is switched to Keep).`; }
+    else if (n) { btn = ''; hint = `${n} ISO${n > 1 ? 's have' : ' has'} a newer release; each is downloaded from its publisher, checked, then replaces the old one (unless it is locked).`; }
     else { btn = 'disabled'; hint = looking ? 'Checking the publishers for newer releases…' : (VT.isos.files.length ? 'Every ISO DiskWorks recognises is the newest release.' : 'No ISOs on the drive yet.'); }
     return `<div class="row wrap" style="margin-top:8px"><button class="btn" id="vtUpdAllTop" ${btn}>Update all ISOs${n ? ` (${n})` : ''}</button><span class="hint">${esc(hint)}</span></div>`;
   }
@@ -130,13 +130,20 @@ function vtFileState(f) {
   // several versions of one product kept side by side: only the newest of them counts as current
   return { known: true, it, lt, current: same, manual: lt.manual };
 }
+/* the Keep lock: green and locked = kept when its update is downloaded; amber and open = the
+   update replaces it */
+function vtLock(f) {
+  const k = !!VT.ident[f.rel]?.keep;
+  return `<button type="button" class="lockbtn ${k ? 'on' : 'off'}" data-vtkeep="${esc(f.rel)}" aria-pressed="${k}" title="${k ? 'Locked: kept when its update is downloaded. Click to unlock.' : 'Unlocked: an update replaces this file. Click to lock (keep) it.'}">${lockIcon(k ? 'closed' : 'open')}</button>`;
+}
+
 function vtWhat(f) {
   const st = vtFileState(f), it = st.it, up = VT.upd[it?.id];
   if (!st.known) {
     const q = encodeURIComponent(`${(it?.label || f.rel.split('/').pop()).replace(/\.iso$/i, '')} iso download`);
-    return `<span class="soft">not in DiskWorks' list${it?.label ? ` · label “${esc(it.label)}”` : ''}</span> · <a href="https://duckduckgo.com/?q=${q}" target="_blank" rel="noopener">find it on the web ↗</a>`;
+    return vtLock(f) + ` <span class="soft">not in DiskWorks' list${it?.label ? ` · label “${esc(it.label)}”` : ''}</span> · <a href="https://duckduckgo.com/?q=${q}" target="_blank" rel="noopener">find it on the web ↗</a>`;
   }
-  let h = `<b>${esc(it.name)}</b> ${it.version && !it.unknown ? esc(it.version) : '<span class="soft">(version not known)</span>'}`;
+  let h = `<b>${esc(it.name)}</b> ${vtLock(f)} ${it.version && !it.unknown ? esc(it.version) : '<span class="soft">(version not known)</span>'}`;
   if (it.by === 'label') h += ' <span class="soft" title="Recognised by the ISO\'s volume label">· by its label</span>';
   if (up && !['done', 'error'].includes(up.phase)) return h + ` · <span class="hint">${up.phase === 'queued' ? 'update waiting…' : `updating${up.size ? ' · ' + Math.round(100 * up.done / up.size) + ' %' : '…'}`}</span>`;
   if (up?.phase === 'error') h += ` · <span class="warn-text">${esc(up.error)}</span>`;
@@ -145,7 +152,7 @@ function vtWhat(f) {
   if (st.error) return h + ` · <span class="soft">newest unknown</span>`;
   if (st.current) return h + ' · <span class="good-text">✓ newest</span>';
   const newest = (VT.isos?.files || []).find(x => x !== f && vtFileState(x).current && vtFileState(x).it?.id === it.id);
-  if (newest) return h + ` · <span class="warn-text">older copy</span> <span class="soft">— the newest (${esc(st.lt.version)}) is also on the drive${it.keep ? '; kept, because Keep is on' : ''}</span>`;
+  if (newest) return h + ` · <span class="warn-text">older copy</span> <span class="soft">— the newest (${esc(st.lt.version)}) is also on the drive${it.keep ? '; kept, because it is locked' : ''}</span>`;
   if (st.manual) return h + ` · <span class="warn-text">newer: ${esc(st.lt.version)}</span> <span class="soft">(download it from Microsoft's page, then Downloads… → Check a downloaded ISO)</span>`;
   return h + ` · <span class="warn-text">${it.unknown ? 'newest' : 'newer'}: ${esc(st.lt.version)}</span>`;
 }
@@ -246,7 +253,7 @@ function vtIsoCard(t) {
   if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
   if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}<button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button>${(() => { const n = vtOlderCopies().length; return n ? `<button class="btn" id="vtDelOld" title="Delete the older copies of ISOs whose newest release is also on the drive (files switched to Keep stay)">Remove older copies (${n})</button>` : ''; })()}<button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button></div>`;
+  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}<button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button>${(() => { const n = vtOlderCopies().length; return n ? `<button class="btn" id="vtDelOld" title="Delete the older copies of ISOs whose newest release is also on the drive (locked files stay)">Remove older copies (${n})</button>` : ''; })()}<button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button></div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
@@ -258,11 +265,11 @@ function vtIsoCard(t) {
   h += `<div class="row wrap" style="margin-top:12px"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
     <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
   if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
-  else h += `<div class="tablewrap"><table class="grid isos"><thead><tr><th class="sel"><input type="checkbox" id="vtSelAll" title="Select all files" ${L.files.length && L.files.every(f => VT.selFiles.has(f.rel)) ? 'checked' : ''}></th><th>File</th><th>What it is</th><th class="num">Size</th><th title="Keep the file when its update is downloaded">Keep</th><th></th></tr></thead><tbody>${vtGroupedFiles(L.files).map(([g, f]) => {
+  else h += `<div class="tablewrap"><table class="grid isos"><thead><tr><th class="sel"><input type="checkbox" id="vtSelAll" title="Select all files" ${L.files.length && L.files.every(f => VT.selFiles.has(f.rel)) ? 'checked' : ''}></th><th>File</th><th>What it is</th><th class="num">Size</th><th></th></tr></thead><tbody>${vtGroupedFiles(L.files).map(([g, f]) => {
     if (!f) return vtGroupRow(g, L.files);
     const upd = vtUpdatable(), st = vtFileState(f);
     const canUpd = st.known && upd[st.it.id] === f;
-    return `<tr class="${VT.selFiles.has(f.rel) ? 'sel' : ''}"><td class="sel"><input type="checkbox" data-vtsel="${esc(f.rel)}" ${VT.selFiles.has(f.rel) ? 'checked' : ''}></td><td>${esc(f.rel)}</td><td class="what">${vtWhat(f)}</td><td class="num">${fmtBytes(f.size)}</td><td><label class="keep-tg" title="Keep ${esc(f.rel)} when its update is downloaded (otherwise the update replaces it)"><input type="checkbox" data-vtkeep="${esc(f.rel)}" ${VT.ident[f.rel]?.keep ? 'checked' : ''}><span></span></label></td><td style="text-align:right;white-space:nowrap">${canUpd ? `<button class="btn small primary" data-vtupd="${esc(st.it.id)}" title="Download ${esc(st.lt.version)} from the publisher onto the drive; ${VT.ident[f.rel]?.keep ? 'this file is marked Keep, so it stays' : 'it replaces this file once it has been checked'}">Update</button> ` : ''}<button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`; }).join('')}</tbody></table></div>`;
+    return `<tr class="${VT.selFiles.has(f.rel) ? 'sel' : ''}"><td class="sel"><input type="checkbox" data-vtsel="${esc(f.rel)}" ${VT.selFiles.has(f.rel) ? 'checked' : ''}></td><td>${esc(f.rel)}</td><td class="what">${vtWhat(f)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right;white-space:nowrap">${canUpd ? `<button class="btn small primary" data-vtupd="${esc(st.it.id)}" title="Download ${esc(st.lt.version)} from the publisher onto the drive; ${VT.ident[f.rel]?.keep ? 'this file is locked, so it stays' : 'it replaces this file once it has been checked'}">Update</button> ` : ''}<button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`; }).join('')}</tbody></table></div>`;
   return h;
 }
 
@@ -316,9 +323,10 @@ function wireVentoy(t) {
     await loadTargets(); VT.isosFor = null; renderImage();
   });
   bind($('#vtRefreshIsos'), 'click', async () => { await loadTargets(); VT.isosFor = null; VT.newest = {}; renderImage(); });
-  $$('[data-vtkeep]').forEach(c => bind(c, 'change', async () => {
+  $$('[data-vtkeep]').forEach(c => bind(c, 'click', async () => {
+    c.checked = c.getAttribute('aria-pressed') !== 'true';       // the new state
     const r = await api('/api/catalog/keep', { drive: vtDataPart(t).mount, rel: c.dataset.vtkeep, keep: c.checked });
-    if (r.error) { toast(r.error, 5000); c.checked = !c.checked; return; }
+    if (r.error) { toast(r.error, 5000); return; }
     if (VT.ident[c.dataset.vtkeep]) VT.ident[c.dataset.vtkeep].keep = c.checked;
     vtPaintIsos(t);
   }));
@@ -341,7 +349,7 @@ function wireVentoy(t) {
   bind($('#vtDelSel'), 'click', async () => {
     const files = [...VT.selFiles];
     if (!files.length) return;
-    if (!confirm(`Delete ${files.length === 1 ? 'this file' : `these ${files.length} files`} from the Ventoy drive?\n\n${files.join('\n')}\n\nThis cannot be undone (Keep does not protect against deleting).`)) return;
+    if (!confirm(`Delete ${files.length === 1 ? 'this file' : `these ${files.length} files`} from the Ventoy drive?\n\n${files.join('\n')}\n\nThis cannot be undone (a lock does not protect against deleting).`)) return;
     const r = await api('/api/ventoy/isos/remove', { mount: vtDataPart(t).mount, rels: files });
     if (r.error) { toast(r.error, 6000); return; }
     const failed = Object.entries(r.failed || {});

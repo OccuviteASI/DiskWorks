@@ -419,3 +419,10 @@ table.grid.isos tr.grp:hover { background: var(--accent-soft); }
 table.grid.isos tr.grp td { padding-top: 14px; font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 table.grid.isos tr.grp .soft { text-transform: none; letter-spacing: 0; font-weight: 400; }
 table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
+/* Keep lock: green locked = kept on update, amber open = replaced by its update */
+.lockbtn { display: inline-flex; align-items: center; justify-content: center; vertical-align: -3px; width: 22px; height: 22px; padding: 0;
+  margin: 0 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; }
+.lockbtn .lockico { width: 15px; height: 15px; }
+.lockbtn.on { color: var(--good); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 35%, transparent); }
+.lockbtn.off { color: var(--warn); }
+.lockbtn:hover { border-color: currentColor; }

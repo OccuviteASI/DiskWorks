@@ -4,6 +4,13 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.12 - 2026-12-02
+
+- **Keep is now a lock** right after each product's name (in the stick's ISO list and in
+  *Downloads…*), instead of a switch in its own column on the right: **green and locked** = the
+  file is kept when its update is downloaded; **amber and open** = the update replaces it.
+  Click the lock to change it. For a file DiskWorks does not recognise, the lock comes first.
+
 ## 0.5.11 - 2026-12-02
 
 - **Fix (updating ISOs on a stick):** an update replaced only one copy of a product — the
