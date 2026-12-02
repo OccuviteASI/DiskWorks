@@ -4,6 +4,20 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.6.0 - 2026-12-02
+
+- **New look: "Sunset".** The DiskWorks icon is now an orange-to-pink tile, everywhere: the
+  window, the tray, the taskbar, and — for the first time — the `.exe` and the Mac app (they
+  had the packaging tool's default icon until now). The app's accent colour follows: pink
+  links and highlights, and the orange-to-pink gradient on the main buttons, the selected
+  tab, mode cards, filters and progress bars. Warnings stay amber and dangerous actions red.
+- **Tray menu: Start with Windows and Close to tray**, each with a check mark when on.
+  *Start with Windows* (*Start at login* on Linux and macOS) starts DiskWorks quietly in the
+  tray when you sign in; click the icon to open it. *Close to tray* is the existing "keep
+  running in the tray when the window is closed" setting. Both are in Settings → Window too.
+- New `--tray` start option (used by the sign-in entry): starts hidden in the tray, or shows
+  the window where there is no tray.
+
 ## 0.5.15 - 2026-12-02
 
 - **Multiboot USB: Ventoy's options fold away when the stick is up to date.** With the newest

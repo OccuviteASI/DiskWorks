@@ -97,6 +97,14 @@ check(u.parse_pids("1234") == [1234] and u.parse_pids("1234,567") == [1234, 567]
 check(u.parse_pids(None) == [] and u.parse_pids("x,0,-3") == [], "junk ignored")
 check(u.own_pids() == [os.getpid()], "from source: no launcher pid")
 
+print("start at sign-in")
+import dw_autostart as au
+au.IS_WIN = True
+check(au._command_text([r"C:\Users\Kim Lee\DiskWorks\DiskWorks.exe", "--tray"]) == r'"C:\Users\Kim Lee\DiskWorks\DiskWorks.exe" --tray', "Windows Run value: the program quoted, --tray after it")
+check(au.label() == "Start with Windows", "Windows label")
+au.IS_WIN = os.name == "nt"
+check(au.program() is None and au.status()["available"] is False, "from source: not offered (no stable program path)")
+
 print("install target")
 t, why = u.install_target()
 check(t is None and "source" in why, "running from source is never overwritten")

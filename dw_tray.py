@@ -27,18 +27,30 @@ from typing import Callable
 IS_WIN = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 IS_LINUX = sys.platform.startswith("linux")
-BLUE = (11, 110, 245, 255)
-DOT = (240, 173, 0, 255)
+# the "Sunset" colours (0.6.0): orange top left to pink bottom right
+GRAD_A = (249, 115, 22)
+GRAD_B = (219, 39, 119)
+DOT = (255, 200, 40, 255)
 
 
 def make_icon(badge: bool = False, size: int = 64):
-    """The DiskWorks logo (a drive on a blue tile), with an amber dot when an update is waiting."""
+    """The DiskWorks logo (a drive on a sunset-gradient tile), with a yellow dot when an update
+    is waiting."""
     from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
     s = size / 32
     white = (255, 255, 255, 255)
-    d.rounded_rectangle([0, 0, size - 1, size - 1], radius=int(8 * s), fill=BLUE)
+    # the tile: a diagonal gradient, cut to a rounded square
+    grad = Image.new("RGBA", (size, size))
+    px = grad.load()
+    for y in range(size):
+        for x in range(size):
+            t = (x + y) / max(1, 2 * (size - 1))
+            px[x, y] = tuple(round(a + (b - a) * t) for a, b in zip(GRAD_A, GRAD_B)) + (255,)
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, size - 1, size - 1], radius=int(8 * s), fill=255)
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.paste(grad, (0, 0), mask)
+    d = ImageDraw.Draw(img)
     d.rounded_rectangle([6 * s, 9 * s, 26 * s, 23 * s], radius=int(3 * s), outline=white, width=max(2, int(2.5 * s)))
     d.rounded_rectangle([6 * s, 9 * s, 13 * s, 23 * s], radius=int(3 * s), fill=white)
     d.ellipse([19 * s, 14 * s, 23 * s, 18 * s], fill=white)
@@ -62,8 +74,11 @@ def _hand_off(fn: Callable[[], None]) -> None:
 
 class Tray:
     def __init__(self, on_open: Callable[[], None], on_update: Callable[[], None], on_quit: Callable[[], None],
-                 update_label: Callable[[], str | None]):
+                 update_label: Callable[[], str | None], toggles: list | None = None):
+        """toggles: [(label, is_on(), set(on))] — checkable menu items (Start with Windows,
+        Close to tray); a check mark shows when one is on."""
         self.on_open, self.on_update, self.on_quit = on_open, on_update, on_quit
+        self.toggles = toggles or []
         self.update_label = update_label        # None hides the menu item
         self.ok = False                         # the icon is really in a tray
         self.has_menu = False
@@ -94,6 +109,9 @@ class Tray:
             item(lambda _i: self.update_label() or "Update DiskWorks", lambda *_: _hand_off(self.on_update),
                  visible=lambda _i: self.update_label() is not None),
             pystray.Menu.SEPARATOR,
+            *[item(lbl, (lambda g, st: lambda *_: _hand_off(lambda: st(not g())))(get, set_), checked=(lambda g: lambda _i: bool(g()))(get))
+              for lbl, get, set_ in self.toggles],
+            *([pystray.Menu.SEPARATOR] if self.toggles else []),
             item("Quit DiskWorks", lambda *_: _hand_off(self.on_quit)),
         )
         self._icon = pystray.Icon("DiskWorks", make_icon(), "DiskWorks", menu)
@@ -151,12 +169,25 @@ class Tray:
         upd = menu.addAction("Update DiskWorks")
         upd.triggered.connect(lambda *_: _hand_off(self.on_update))
         menu.addSeparator()
+        checks = []
+        for lbl, get, set_ in self.toggles:
+            a = menu.addAction(lbl)
+            a.setCheckable(True)
+            a.triggered.connect((lambda g, st: lambda *_: _hand_off(lambda: st(not g())))(get, set_))
+            checks.append((a, get))
+        if self.toggles:
+            menu.addSeparator()
         menu.addAction("Quit DiskWorks").triggered.connect(lambda *_: _hand_off(self.on_quit))
 
         def before_show():
             label = self.update_label()
             upd.setVisible(label is not None)
             upd.setText(label or "Update DiskWorks")
+            for a, get in checks:
+                try:
+                    a.setChecked(bool(get()))
+                except Exception:
+                    pass
         menu.aboutToShow.connect(before_show)
         before_show()
         pm = QPixmap()

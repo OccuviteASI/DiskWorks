@@ -5,9 +5,11 @@
   --muted: #5d667a;
   --soft: #8a93a6;
   --line: #e2e6ee;
-  --accent: #0b6ef5;
+  /* "Sunset" (0.6.0): pink accent, orange to pink gradient for the main buttons and highlights */
+  --accent: #db2777;
   --accent-ink: #ffffff;
-  --accent-soft: #e6f0ff;
+  --accent-soft: #fde7f1;
+  --accent-grad: linear-gradient(135deg, #f97316 0%, #db2777 100%);
   --good: #1a9e5c;
   --good-soft: #e3f6ec;
   --warn: #d7860a;
@@ -26,7 +28,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1218; --card: #171b24; --text: #e7eaf0; --muted: #a3abbd; --soft: #6f788c;
-    --line: #262c39; --accent: #4d8ff7; --accent-soft: #1b2b48; --good: #3cc47c; --good-soft: #14301f;
+    --line: #262c39; --accent: #f472b6; --accent-soft: #3a1830; --accent-grad: linear-gradient(135deg, #fb923c 0%, #ec4899 100%); --good: #3cc47c; --good-soft: #14301f;
     --warn: #f0a52e; --warn-soft: #3a2a10; --bad: #f06060; --bad-soft: #3a1717;
     --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
     --gap-a: #2a3140; --gap-b: #1b2029; --fs-raw: #55607a; --fs-msr: #4b5568;
@@ -71,7 +73,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 8px 28px 40px; }
 /* tabs */
 .tabs { display: flex; gap: 6px; margin: 6px 0 14px; border-bottom: 1px solid var(--line); }
 .tabs button { font: inherit; font-weight: 600; color: var(--muted); background: none; border: none; border-bottom: 3px solid transparent; padding: 8px 14px; cursor: pointer; margin-bottom: -1px; }
-.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button.on { color: var(--accent); border-bottom-color: transparent; border-image: var(--accent-grad) 1; }
 .tabs button:hover { color: var(--text); }
 .tabs button .badge { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 
@@ -82,7 +84,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 8px 28px 40px; }
 .btn { font: inherit; font-weight: 600; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 7px 14px; cursor: pointer; }
 .btn:hover { border-color: var(--soft); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.primary { background: var(--accent-grad); color: var(--accent-ink); border-color: transparent; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
 .btn.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 .btn.small { padding: 4px 10px; font-size: 13px; }
 .row { display: flex; align-items: center; gap: 10px; }
@@ -439,3 +442,6 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .cat-meta { font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vt-opts { margin-left: 8px; font-size: 13px; white-space: nowrap; }
 .note.vt-ok { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+/* Sunset accents for pieces drawn with a fixed colour */
+.chip.on { background: var(--accent-grad); border-color: transparent; }
+.spacebar > div, .progress .bar { background: var(--accent-grad); }

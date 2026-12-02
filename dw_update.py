@@ -202,6 +202,14 @@ def with_latest(releases: list, latest: dict | None) -> list:
     return out
 
 
+def _autostart_status() -> dict:
+    try:
+        import dw_autostart
+        return dw_autostart.status()
+    except Exception as e:                         # never let it break the Settings dialog
+        return {"label": "Start at sign-in", "enabled": False, "available": False, "why": str(e)}
+
+
 def pick_release(releases: list, current: str, tag: str) -> dict | None:
     """The newest full release (not draft, not pre-release) that carries this platform's binary."""
     best = None
@@ -284,6 +292,7 @@ class Updater:
                 "windowed": app.windowed, "tray": app.tray_ok(), "trayMenu": bool(tray and tray.has_menu),
                 "trayWhy": tray.why if tray else "", "trayMinimize": app.settings.get("trayMinimize", True) is not False,
                 "trayClose": bool(app.settings.get("trayClose")),
+                "autostart": _autostart_status(),
                 # ask once per launch, in one window, when a check found an update
                 "prompt": bool(s["canInstall"] and s["phase"] == "available" and not app.update_prompted
                                and app.settings.get("updateCheck", True) is not False)}

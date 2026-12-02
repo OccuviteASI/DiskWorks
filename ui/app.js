@@ -249,6 +249,11 @@ function updRender() {
   $('#setTrayMin').checked = !!st.trayMinimize;
   $('#setTrayClose').checked = !!st.trayClose;
   $('#setTrayMin').disabled = $('#setTrayClose').disabled = !st.tray;
+  const au = st.autostart || {};
+  $('#setAutoLabel').textContent = au.label || 'Start at sign-in';
+  $('#setAutostart').checked = !!au.enabled;
+  $('#setAutostart').disabled = !au.available && !au.enabled;
+  $('#setAutoBox').title = au.why || (au.stale ? 'The sign-in entry points to another copy of DiskWorks; switch it off and on to use this one.' : '');
   $('#setTrayNote').textContent = st.tray
     ? 'Clicking the tray icon opens DiskWorks again' + (st.trayMenu ? '; right-click it for Update and Quit.' : '. Update and Quit are here in Settings.')
     : (st.platform && st.platform.startsWith('mac') ? 'On a Mac, DiskWorks stays in the Dock when its window is minimized or closed.'
@@ -357,6 +362,11 @@ function wireUpdates() {
   $('#setUpdAuto').onchange = e => save({ updateCheck: e.target.checked });
   $('#setTrayMin').onchange = e => save({ trayMinimize: e.target.checked });
   $('#setTrayClose').onchange = e => save({ trayClose: e.target.checked });
+  $('#setAutostart').onchange = async e => {
+    const r = await api('/api/autostart', { on: e.target.checked });
+    if (r.error) { toast(r.error, 6000); e.target.checked = !e.target.checked; }
+    await updLoad();
+  };
   $('#setQuit').onclick = async () => { await api('/api/quit', {}); };
   $('#updSkip').onclick = () => closeDlg('#dlgUpdPrompt');
   $('#updNow').onclick = () => { closeDlg('#dlgUpdPrompt'); updStartNow(); };

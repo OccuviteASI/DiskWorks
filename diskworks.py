@@ -27,7 +27,7 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.5.15"
+VERSION = "0.6.0"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
@@ -290,7 +290,28 @@ class App:
             import dw_tray
         except Exception:
             return
-        t = dw_tray.Tray(self.show_windows, self.tray_update, self.quit, self.tray_update_label)
+        import dw_autostart
+
+        def set_autostart(on: bool) -> None:
+            try:
+                dw_autostart.set_enabled(on)
+                self.info(f"{dw_autostart.label()}: {'on' if on else 'off'}")
+            except (RuntimeError, OSError) as e:
+                if self.tray:
+                    self.tray.notify(str(e))
+            if self.tray:
+                self.tray.refresh()
+
+        def set_close_to_tray(on: bool) -> None:
+            self.settings["trayClose"] = bool(on)
+            self.save_settings()
+            if self.tray:
+                self.tray.refresh()
+
+        toggles = [("Close to tray", lambda: bool(self.settings.get("trayClose")), set_close_to_tray)]
+        if dw_autostart.program():         # a built DiskWorks (from source there is no stable path to start)
+            toggles.insert(0, (dw_autostart.label(), lambda: dw_autostart.status()["enabled"], set_autostart))
+        t = dw_tray.Tray(self.show_windows, self.tray_update, self.quit, self.tray_update_label, toggles)
         self.tray = t
         if t.start():
             t.set_title(f"{APP_NAME} {VERSION}")
@@ -583,6 +604,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(app.settings)
             if p == "/api/window":
                 return self._json({"ok": app.request_new_window()})
+            if p == "/api/autostart":
+                import dw_autostart
+                st = dw_autostart.set_enabled(bool(body.get("on")))
+                if app.tray:
+                    app.tray.refresh()
+                return self._json(st)
             if p == "/api/helper/start":
                 return self._json(app.start_helper())
             if p == "/api/mac/settings" and IS_MAC:
@@ -794,8 +821,11 @@ def open_native_window(app: App, url: str):
     if geo["x"] is not None:
         kw["x"] = geo["x"] + (40 if extra else 0)
         kw["y"] = geo["y"] + (40 if extra else 0)
+    hidden = bool(getattr(app, "start_hidden", False)) and not app.windows and not IS_MAC
     win = webview.create_window(APP_NAME, url, min_size=WINDOW_MIN, text_select=True, zoomable=False,
-                                background_color="#f3f5f9", **kw)
+                                background_color="#f3f5f9", hidden=hidden, **kw)
+    if hidden:
+        app.hidden.append(win)              # start_tray shows it if no tray icon comes up
     win.events.closed += lambda: app.on_window_closed(win)
     win.events.closing += lambda: app.on_closing(win)      # runs first: may keep it in the tray
     win.events.minimized += lambda: app.on_minimized(win)
@@ -892,6 +922,7 @@ def main(argv=None) -> int:
     ap.add_argument("--verbose", action="store_true", help="log HTTP requests / enable devtools")
     ap.add_argument("--fixture", help="show a saved inventory JSON instead of this machine's disks")
     ap.add_argument("--after-update", metavar="PID[,PID]", help=argparse.SUPPRESS)   # started by the updater
+    ap.add_argument("--tray", action="store_true", help="start hidden in the tray (used when starting at sign-in)")
     ns = ap.parse_args(raw)
 
     import dw_update
@@ -910,6 +941,7 @@ def main(argv=None) -> int:
 
     windowed = not (ns.browser or ns.no_open)
     app = App(windowed=windowed, fixture=ns.fixture)
+    app.start_hidden = bool(ns.tray)
     # what a restart after an update passes on (same mode, same port in server mode)
     app.launch_args = (["--browser"] if ns.browser else []) + (["--no-open", "--port", str(ns.port)] if ns.no_open else []) \
         + (["--verbose"] if ns.verbose else [])
