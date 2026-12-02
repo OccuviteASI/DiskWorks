@@ -561,6 +561,7 @@ class ImageJobs:
         self.iso_copy = dw_ventoy.IsoCopy(self.app)
         import dw_catalog
         self.catalog = dw_catalog.Catalog(self.app)
+        self.catalog.drive_check = self._ventoy_mount      # only a mounted partition of a current disk
 
     def running(self) -> bool:
         return bool(self.thread and self.thread.is_alive())

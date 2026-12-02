@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import urllib.error
@@ -241,6 +242,7 @@ class Catalog:
         self.cancel = threading.Event()
         self.thread: threading.Thread | None = None
         self.index_file = os.path.join(app.sd, "catalog.json")
+        self.drive_check = lambda m: (_ for _ in ()).throw(RuntimeError("No drive."))   # set by ImageJobs
 
     def index(self) -> dict:
         try:
@@ -271,7 +273,9 @@ class Catalog:
             self.found[eid] = {"error": str(ex)}
         return self.found[eid]
 
-    def fetch(self, eid: str) -> dict:
+    def fetch(self, eid: str, to_drive: str | None = None) -> dict:
+        """Download + check into Downloads/DiskWorks, or with `to_drive` (a mounted Ventoy data
+        partition, already checked by the caller) straight onto the stick."""
         if self.thread and self.thread.is_alive():
             raise RuntimeError("A download is already running.")
         e = self.entry(eid)
@@ -281,24 +285,35 @@ class Catalog:
         if rel.get("error"):
             raise RuntimeError(rel["error"])
         self.cancel.clear()
+        if to_drive and "ventoy" not in e["use"]:
+            raise RuntimeError(f"{e['name']} does not boot from a Ventoy drive; write it to a drive by itself instead.")
         self.state = {"running": True, "id": eid, "name": e["name"], "version": rel["version"], "file": rel["name"], "phase": "checksum",
-                      "done": 0, "size": None, "error": None, "path": None}
-        self.thread = threading.Thread(target=self._fetch, args=(e, rel), daemon=True, name="catalog-fetch")
+                      "done": 0, "size": None, "error": None, "path": None, "drive": to_drive}
+        self.thread = threading.Thread(target=self._fetch, args=(e, rel, to_drive), daemon=True, name="catalog-fetch")
         self.thread.start()
         return self.state
 
-    def _fetch(self, e: dict, rel: dict) -> None:
-        d = downloads_dir()
+    def _fetch(self, e: dict, rel: dict, drive: str | None = None) -> None:
+        # a plain ISO goes straight onto the stick; a zip is fetched locally and only the
+        # checked image inside it is unpacked onto the stick
+        direct = bool(drive) and not e.get("member")
+        d = drive if direct else downloads_dir()
         tmp = None
         try:
             algo, want, src = find_checksum(rel)
             self.state.update({"phase": "download", "algo": algo, "sumSource": src})
             os.makedirs(d, exist_ok=True)
             dest = os.path.join(d, rel["name"])
-            tmp = dest + ".part"
+            if direct and os.path.exists(dest):
+                raise RuntimeError(f"{rel['name']} is already on the drive.")
+            # hidden and not .iso while it is written: Ventoy never lists a half-written file
+            tmp = os.path.join(d, "." + rel["name"] + ".dwpart") if direct else dest + ".part"
             h = hashlib.new(algo)
             with _get(rel["url"], timeout=60) as r, open(tmp, "wb") as f:
                 self.state["size"] = int(r.headers.get("Content-Length") or 0) or None
+                if direct and self.state["size"] and self.state["size"] > shutil.disk_usage(d).free:
+                    raise RuntimeError(f"Not enough room on the drive: {rel['name']} needs {self.state['size'] / 2**30:.2f} GiB, "
+                                       f"{shutil.disk_usage(d).free / 2**30:.2f} GiB is free.")
                 while True:
                     if self.cancel.is_set():
                         raise RuntimeError("Cancelled.")
@@ -308,6 +323,10 @@ class Catalog:
                     f.write(chunk)
                     h.update(chunk)
                     self.state["done"] += len(chunk)
+                if direct:
+                    self.state["phase"] = "flush"
+                    f.flush()
+                    os.fsync(f.fileno())
             if h.hexdigest() != want:
                 raise RuntimeError(f"The download does not match {e['name']}'s published {algo.upper()} ({want[:16]}…); it was deleted.")
             os.replace(tmp, dest)
@@ -315,7 +334,11 @@ class Catalog:
             path = dest
             if e.get("member"):
                 self.state["phase"] = "unpack"
-                path = self._unpack(dest, e["member"], d)
+                path = self._unpack(dest, e["member"], drive or d, sync=bool(drive))
+            if drive:
+                self.state.update({"phase": "done", "path": path})
+                self.app.info(f"{e['name']} {rel['version']} downloaded onto the Ventoy drive and checked ({algo.upper()} from {src})")
+                return
             idx = self.index()
             idx[e["id"]] = {"path": path, "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
             with open(self.index_file, "w", encoding="utf-8") as f:
@@ -333,20 +356,32 @@ class Catalog:
                 except OSError:
                     pass
 
-    def _unpack(self, zpath: str, member_re: str, d: str) -> str:
+    def _unpack(self, zpath: str, member_re: str, d: str, sync: bool = False) -> str:
         with zipfile.ZipFile(zpath) as z:
             ms = [m for m in z.infolist() if re.search(member_re, m.filename, flags=re.I) and not m.is_dir()]
             if not ms:
                 raise RuntimeError(f"{os.path.basename(zpath)} does not contain the expected image.")
             m = max(ms, key=lambda x: x.file_size)
             out = os.path.join(d, os.path.basename(m.filename))
-            with z.open(m) as src, open(out + ".part", "wb") as dst:
-                while True:
-                    b = src.read(1 << 20)
-                    if not b:
-                        break
-                    dst.write(b)
-            os.replace(out + ".part", out)
+            if sync and os.path.exists(out):
+                raise RuntimeError(f"{os.path.basename(out)} is already on the drive.")
+            part = os.path.join(d, "." + os.path.basename(out) + ".dwpart")
+            try:
+                with z.open(m) as src, open(part, "wb") as dst:     # zip's own CRC is checked at the end
+                    while True:
+                        if self.cancel.is_set():
+                            raise RuntimeError("Cancelled.")
+                        b = src.read(1 << 20)
+                        if not b:
+                            break
+                        dst.write(b)
+                    if sync:
+                        dst.flush()
+                        os.fsync(dst.fileno())
+                os.replace(part, out)
+            finally:
+                if os.path.exists(part):
+                    os.remove(part)
             return out
 
     # -- routes ---------------------------------------------------------------
@@ -364,7 +399,8 @@ class Catalog:
             h._json(self.lookup(str(body.get("id") or "")))
             return True
         if path == "/api/catalog/fetch":
-            h._json(self.fetch(str(body.get("id") or "")))
+            drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
+            h._json(self.fetch(str(body.get("id") or ""), drive))
             return True
         if path == "/api/catalog/cancel":
             self.cancel.set()

@@ -4,6 +4,23 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.1 - 2026-12-02
+
+- **New: download utilities straight onto a Ventoy stick.** *Download a utility…* on a
+  Ventoy drive now has **Download to the drive** for every utility that boots from Ventoy
+  (GParted Live, SystemRescue, Rescuezilla, ShredOS, netboot.xyz, Memtest86+, FreeDOS
+  LiveCD). The file goes straight onto the stick, is checked there against the publisher's
+  checksum, and only then appears in Ventoy's menu; a download that fails the check, is
+  cancelled or does not fit is removed from the stick. Zipped utilities are fetched to this
+  computer and only the checked image inside is put on the stick. Utilities already on the
+  stick are marked.
+- **Fix (Multiboot USB):** swapping USB sticks showed the previous stick's Ventoy (and its
+  *Update* button) for the new one. Windows gives the next stick in the same slot the same
+  disk number, and DiskWorks remembered what it had read by that number. It now remembers it
+  per physical drive and its partitions, so a different stick is always read afresh.
+- **Fix (Image tab):** plugging in or removing a drive now shows in the drive list within a
+  few seconds; before, the list only refreshed when you switched modes.
+
 ## 0.5.0 - 2026-12-01
 
 - **New: Multiboot USB (Ventoy)** — a fourth mode on the Image tab. Put

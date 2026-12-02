@@ -463,7 +463,9 @@ $('#chkSystem').addEventListener('change', e => {
 async function loadInventory(refresh) {
   const inv = await api('/api/inventory' + (refresh ? '?refresh=1' : ''));
   if (inv.error && !inv.disks) { $('#invError').textContent = inv.error; $('#invError').classList.remove('hidden'); return; }
+  const changed = S.invHash !== inv.hash;
   S.inv = inv; S.invHash = inv.hash;
+  if (changed) document.dispatchEvent(new CustomEvent('inventory', { detail: inv }));
   if (S.pending.length && window.replan) window.replan(); else render();
 }
 async function pollInventory() {

@@ -12,9 +12,11 @@ const fmtEta = s => (s == null || !isFinite(s)) ? '' : s < 60 ? `${Math.round(s)
 
 async function loadTargets() {
   const r = await api('/api/image/targets');
-  if (r.error) return;
+  if (r.error) return false;
+  const changed = JSON.stringify(r.targets) !== JSON.stringify(IM.targets);
   IM.targets = r.targets; IM.hash = r.hash;
   if (IM.disk && !IM.targets.some(t => t.id === IM.disk)) IM.disk = null;
+  return changed;
 }
 
 function targetRows(opts = {}) {
@@ -221,4 +223,10 @@ window.openImageFor = async function (mode, diskId, partId) {
 /* wiring */
 $$('input[name=imgmode]').forEach(r => r.addEventListener('change', async () => { IM.mode = r.value; IM.result = null; IM.info = null; IM.path = ''; if (IM.mode === 'backup' && !IM.dest && IM.disk) IM.dest = defaultDest(); await loadTargets(); renderImage(); }));
 document.addEventListener('tab', async e => { if (e.detail === 'image') { await loadTargets(); renderImage(); } });
+/* A drive plugged in, pulled out or changed: follow it at once (the Disks tab polls the
+   inventory every 1.5 s). Not while a job runs or a dialog is open over the tab. */
+document.addEventListener('inventory', async () => {
+  if ($('#tab-image').classList.contains('hidden') || IM.running || $('dialog[open]')) return;
+  if (await loadTargets()) renderImage();
+});
 document.addEventListener('status', e => { if (!$('#tab-image').classList.contains('hidden') && !IM.targets.length) { loadTargets().then(renderImage); } });
