@@ -632,9 +632,19 @@ class ImageJobs:
         if path == "/api/ventoy/isos/remove":
             import dw_ventoy
             mount = self._ventoy_mount(str(body.get("mount") or ""))
-            dw_ventoy.remove_iso(mount, str(body.get("rel") or ""))
-            self.app.info(f"Removed {body.get('rel')} from the Ventoy drive")
-            h._json(dw_ventoy.list_isos(mount))
+            rels = body.get("rels") if isinstance(body.get("rels"), list) else [body.get("rel")]
+            if self.iso_copy.state.get("running") or self.catalog.state()["running"]:
+                raise RuntimeError("Wait until the copy or download onto the drive has finished.")
+            removed, failed = [], {}
+            for rel in [str(r) for r in rels if r]:
+                try:
+                    dw_ventoy.remove_iso(mount, rel)
+                    removed.append(rel)
+                except (RuntimeError, OSError) as e:
+                    failed[rel] = str(e)
+            if removed:
+                self.app.info(f"Removed from the Ventoy drive: {', '.join(removed)}")
+            h._json(dw_ventoy.list_isos(mount) | {"removed": removed, "failed": failed})
             return True
         if path == "/api/ventoy/copy/cancel":
             self.iso_copy.cancel.set()

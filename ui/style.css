@@ -412,3 +412,5 @@ table.grid.isos td.what { white-space: normal; min-width: 220px; }
 .cat-group .fold { width: 12px; display: inline-block; color: var(--muted); }
 .cat-group:hover { color: var(--text); }
 .cat-group.shut { margin-bottom: 8px; }
+table.grid.isos th.sel, table.grid.isos td.sel { width: 26px; padding-right: 0; }
+table.grid.isos tr.sel { background: var(--accent-soft); }

@@ -79,7 +79,11 @@ function catRender() {
     && (!q || `${e.name} ${e.blurb} ${e.id}`.toLowerCase().includes(q)));
   const nUpd = vis.filter(([, n]) => n === 'update').length;
   const nAll = vis.filter(([, n]) => n).length;
-  for (const id of [...CAT.sel]) if (!vis.some(([e, n]) => e.id === id && n)) CAT.sel.delete(id);
+  // a tick box selects an item to download, or (on a drive) one that is there, to delete it
+  const selectable = (e, n) => !!n || (CAT.drive && !!catHave(e) && !catActive(catJob(e)));
+  for (const id of [...CAT.sel]) if (!vis.some(([e, n]) => e.id === id && selectable(e, n))) CAT.sel.delete(id);
+  const selDl = vis.filter(([e, n]) => CAT.sel.has(e.id) && n).map(([e]) => e.id);
+  const selDel = CAT.drive ? vis.filter(([e]) => CAT.sel.has(e.id) && catHave(e)).map(([e]) => e) : [];
   const jobs = (L.state?.jobs || []).filter(j => !!j.drive === !!CAT.drive);
   const running = jobs.filter(catActive).length;
 
@@ -122,7 +126,8 @@ function catRender() {
     if (j?.phase === 'error') msg = `<div class="error" style="margin-top:6px">${esc(j.error)}</div>`;
     if (j?.note) msg += `<div class="warn" style="margin-top:6px">${esc(j.note)}</div>`;
     if (e.manual && have && !catCurrent(e) && lt?.version && !catActive(j)) msg += `<div class="hint">A newer ${esc(e.name)} (${esc(lt.version)}) is out: download it from Microsoft's page and check it here; it then replaces the old one, unless that one is marked Keep.</div>`;
-    return head + `<div class="cat-row"><label class="cat-chk"><input type="checkbox" data-catsel="${esc(e.id)}" ${n ? '' : 'disabled'} ${CAT.sel.has(e.id) ? 'checked' : ''}></label>
+    return head + `<div class="cat-row"><label class="cat-chk"><input type="checkbox" data-catsel="${esc(e.id)}" ${selectable(e, n) ? '' : 'disabled'} ${CAT.sel.has(e.id) ? 'checked' : ''}
+        title="${n && CAT.drive && have ? 'Select to update it, or to delete it from the drive' : n ? 'Select to download it with Download selected' : CAT.drive && have ? 'Select to delete it from the drive' : 'Nothing to download'}"></label>
       <div class="cat-main"><b>${esc(e.name)}</b> <span class="soft">· ${esc(e.licence)} · <a href="${esc(e.home)}" target="_blank" rel="noopener">${esc(e.home.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></span>
         <div class="hint">${esc(e.blurb)}</div><div class="hint">${ver}</div>${msg}</div>
       <div class="cat-act">${action}</div></div>`;
@@ -138,7 +143,8 @@ function catRender() {
       ${collapsed.size ? `<a href="#" id="catExpand">expand all</a>` : `<a href="#" id="catCollapse">collapse all</a>`}
     </div>`;
   const bar = `<div class="cat-bar">${filters}
-      <button class="btn small primary" id="catSel" ${CAT.sel.size ? '' : 'disabled'}>Download selected${CAT.sel.size ? ` (${CAT.sel.size})` : ''}</button>
+      <button class="btn small primary" id="catSel" ${selDl.length ? '' : 'disabled'}>Download selected${selDl.length ? ` (${selDl.length})` : ''}</button>
+      ${CAT.drive ? `<button class="btn small danger" id="catDel" ${selDel.length ? '' : 'disabled'} title="Delete the ticked items' files from the Ventoy drive">Delete from drive${selDel.length ? ` (${selDel.length})` : ''}</button>` : ''}
       <button class="btn small" id="catAll" ${nAll ? '' : 'disabled'}>Download all${nAll ? ` (${nAll})` : ''}</button>
       <button class="btn small" id="catUpd" ${nUpd ? '' : 'disabled'}>Update all${nUpd ? ` (${nUpd})` : ''}</button>
       <span class="grow"></span>
@@ -193,7 +199,18 @@ function catRender() {
     if (r.error) { toast(r.error, 6000); return; }
     CAT.list.state = r; catRender(); catWatch();
   }));
-  $('#catSel')?.addEventListener('click', () => go([...CAT.sel]));
+  $('#catSel')?.addEventListener('click', () => go(selDl));
+  $('#catDel')?.addEventListener('click', async () => {
+    const files = selDel.map(e => catHave(e).rel);
+    if (!confirm(`Delete ${files.length === 1 ? 'this file' : `these ${files.length} files`} from the Ventoy drive?\n\n${files.join('\n')}\n\nThis cannot be undone (switched-on Keep does not protect against deleting).`)) return;
+    const r = await api('/api/ventoy/isos/remove', { mount: CAT.drive, rels: files });
+    if (r.error) { toast(r.error, 6000); return; }
+    const failed = Object.entries(r.failed || {});
+    toast(failed.length ? `Not deleted: ${failed.map(([f, m]) => `${f} (${m})`).join('; ')}` : `Deleted ${r.removed.length} file${r.removed.length === 1 ? '' : 's'} from the drive`, failed.length ? 7000 : 3000);
+    selDel.forEach(e => { if (r.removed.includes(catHave(e).rel)) CAT.sel.delete(e.id); });   // what is left ticked stays ticked
+    await catLoad(); catRender();
+    CAT.onDone && CAT.onDone();
+  });
   $('#catAll')?.addEventListener('click', () => go(vis.filter(([, n]) => n).map(([e]) => e.id)));
   $('#catUpd')?.addEventListener('click', () => go(vis.filter(([, n]) => n === 'update').map(([e]) => e.id)));
   $$('[data-catcancel]').forEach(b => b.addEventListener('click', async () => { CAT.list.state = await api('/api/catalog/cancel', { key: b.dataset.catcancel }); catRender(); }));

@@ -4,6 +4,18 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.7 - 2026-12-02
+
+- **Delete several ISOs from a Ventoy stick at once.**
+  - The stick's ISO list has a tick box on every file (and one in the heading to select them
+    all) and **Delete selected (n)**.
+  - In *Downloads…* opened from a stick, the tick boxes also select items that are on the
+    drive, and **Delete from drive (n)** deletes their files. A ticked item that can also be
+    updated still counts for *Download selected*; each button says how many it acts on.
+  - One confirmation lists the files first. Deleting also clears the file's Keep switch and
+    DiskWorks' record of it (and its Ventoy memdisk entry). Deleting waits while a copy or
+    download onto the stick is running.
+
 ## 0.5.6 - 2026-12-02
 
 - **Update all ISOs on the main Multiboot USB panel:** next to the Ventoy update button,
