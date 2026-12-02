@@ -5,7 +5,7 @@
    downloads to this computer run up to three at a time, downloads onto a Ventoy drive one
    at a time. A newer version replaces the old one once it has been checked. */
 
-const CAT = { list: null, purpose: 'write', onReady: null, timer: null, looking: {}, drive: null, onDone: null, sel: new Set(), seenDone: new Set() };
+const CAT = { filter: { group: 'all', state: 'all', q: '' }, list: null, purpose: 'write', onReady: null, timer: null, looking: {}, drive: null, onDone: null, sel: new Set(), seenDone: new Set() };
 
 /* purpose: 'write' | 'ventoy'; onReady(path) is called with a checked file already downloaded.
    opts.drive: a mounted Ventoy data partition to download straight onto;
@@ -71,18 +71,31 @@ function catRender() {
   const L = CAT.list; if (!L) return;
   const ents = catEntries();
   const need = ents.map(e => [e, catNeed(e)]);
-  const nUpd = need.filter(([, n]) => n === 'update').length;
-  const nAll = need.filter(([, n]) => n).length;
-  for (const id of [...CAT.sel]) if (!need.some(([e, n]) => e.id === id && n)) CAT.sel.delete(id);
+  const F = CAT.filter, q = F.q.trim().toLowerCase();
+  const collapsed = new Set(S.settings?.catCollapsed || []);
+  // filters: type (section), status, text; Download all / Update all act on what is shown
+  const vis = need.filter(([e, n]) => (F.group === 'all' || catGroupOf(e) === F.group)
+    && (F.state === 'all' || (F.state === 'updates' ? n === 'update' : !catHave(e)))
+    && (!q || `${e.name} ${e.blurb} ${e.id}`.toLowerCase().includes(q)));
+  const nUpd = vis.filter(([, n]) => n === 'update').length;
+  const nAll = vis.filter(([, n]) => n).length;
+  for (const id of [...CAT.sel]) if (!vis.some(([e, n]) => e.id === id && n)) CAT.sel.delete(id);
   const jobs = (L.state?.jobs || []).filter(j => !!j.drive === !!CAT.drive);
   const running = jobs.filter(catActive).length;
 
-  const groupOf = e => e.group === 'os' ? 'os' : 'tools';
-  need.sort((a, b) => (groupOf(a[0]) === groupOf(b[0]) ? 0 : groupOf(a[0]) === 'tools' ? -1 : 1));
+  const groupOf = catGroupOf;
+  vis.sort((a, b) => CAT_ORDER.indexOf(groupOf(a[0])) - CAT_ORDER.indexOf(groupOf(b[0])));
   let lastGroup = null;
-  const rows = need.map(([e, n]) => {
-    const head = groupOf(e) !== lastGroup ? `<h4 class="cat-group">${groupOf(e) === 'os' ? 'Operating systems' : 'Bootable utilities'}</h4>` : '';
-    lastGroup = groupOf(e);
+  const rows = vis.map(([e, n]) => {
+    const g = groupOf(e);
+    let head = '';
+    if (g !== lastGroup) {
+      const inG = vis.filter(([x]) => groupOf(x) === g), upd = inG.filter(([, m]) => m === 'update').length;
+      head = `<h4 class="cat-group ${collapsed.has(g) ? 'shut' : ''}" data-catfold="${g}" title="Click to ${collapsed.has(g) ? 'expand' : 'collapse'}">` +
+        `<span class="fold">${collapsed.has(g) ? '▸' : '▾'}</span>${CAT_GROUPS[g]} <span class="soft">(${inG.length}${upd ? ` · ${upd} update${upd > 1 ? 's' : ''}` : ''})</span></h4>`;
+    }
+    lastGroup = g;
+    if (collapsed.has(g)) return head;
     const lt = e.latest, have = catHave(e), j = catJob(e);
     let ver = CAT.looking[e.id] ? '<span class="soft">looking up…</span>' : lt?.error ? `<span class="warn-text">${esc(lt.error)}</span>` : lt?.version ? `newest <b>${esc(lt.version)}</b>` : '';
     if (e.vendor) ver = have ? (CAT.drive ? 'on the drive' : 'added') : '';
@@ -115,16 +128,26 @@ function catRender() {
       <div class="cat-act">${action}</div></div>`;
   }).join('');
 
-  const bar = `<div class="cat-bar">
+  const chip = (kind, val, label, count) => `<button class="chip ${F[kind] === val ? 'on' : ''}" data-catf="${kind}:${val}">${label}${count != null ? ` <span>${count}</span>` : ''}</button>`;
+  const present = CAT_ORDER.filter(g => need.some(([e]) => groupOf(e) === g));
+  const filters = `<div class="cat-filters">
+      ${chip('group', 'all', 'All', need.length)}${present.map(g => chip('group', g, CAT_GROUPS[g], need.filter(([e]) => groupOf(e) === g).length)).join('')}
+      <span class="sep"></span>
+      ${chip('state', 'all', 'Any')}${chip('state', 'updates', 'Updates available', need.filter(([, n]) => n === 'update').length)}${chip('state', 'missing', CAT.drive ? 'Not on the drive' : 'Not downloaded')}
+      <input type="search" id="catQ" placeholder="Search…" value="${esc(F.q)}" spellcheck="false">
+      ${collapsed.size ? `<a href="#" id="catExpand">expand all</a>` : `<a href="#" id="catCollapse">collapse all</a>`}
+    </div>`;
+  const bar = `<div class="cat-bar">${filters}
       <button class="btn small primary" id="catSel" ${CAT.sel.size ? '' : 'disabled'}>Download selected${CAT.sel.size ? ` (${CAT.sel.size})` : ''}</button>
       <button class="btn small" id="catAll" ${nAll ? '' : 'disabled'}>Download all${nAll ? ` (${nAll})` : ''}</button>
       <button class="btn small" id="catUpd" ${nUpd ? '' : 'disabled'}>Update all${nUpd ? ` (${nUpd})` : ''}</button>
       <span class="grow"></span>
       ${running ? `<span class="hint">${running} in the queue</span><button class="btn small" id="catCancelAll">Cancel all</button>` : ''}
     </div>`;
+  const empty = vis.length ? '' : `<p class="hint" style="margin-top:14px">Nothing matches these filters.</p>`;
   $('#catBody').innerHTML = `<p class="hint">Downloaded from each publisher's own site and checked against the checksum the publisher publishes; a download that cannot be checked is not used. ` +
     (CAT.drive ? `Downloads go straight onto the Ventoy drive (<code>${esc(CAT.drive)}</code>), one at a time so each file stays in one piece; a file shows up in Ventoy's menu once it has been checked, and an update replaces the old version only then — unless you switch <b>Keep</b> on for it.`
-               : `Files go to <code>${esc(L.dir)}</code>, up to three at a time; an update replaces the version downloaded before, unless you switch <b>Keep</b> on for it.`) + `</p>${bar}${rows}`;
+               : `Files go to <code>${esc(L.dir)}</code>, up to three at a time; an update replaces the version downloaded before, unless you switch <b>Keep</b> on for it.`) + `</p>${bar}${rows}${empty}`;
   $('#catNote').textContent = '';
 
   const go = async ids => {
@@ -136,6 +159,15 @@ function catRender() {
     CAT.sel.clear();
     CAT.list.state = r; catRender(); catWatch();
   };
+  $$('[data-catf]').forEach(b => b.addEventListener('click', () => { const [k, v] = b.dataset.catf.split(':'); CAT.filter[k] = v; catRender(); }));
+  $('#catQ')?.addEventListener('input', ev => {
+    CAT.filter.q = ev.target.value; const pos = ev.target.selectionStart;
+    catRender(); const qn = $('#catQ'); if (qn) { qn.focus(); qn.setSelectionRange(pos, pos); }
+  });
+  const saveFold = set => { S.settings.catCollapsed = [...set]; api('/api/settings', { patch: { catCollapsed: [...set] } }); catRender(); };
+  $$('[data-catfold]').forEach(h => h.addEventListener('click', () => { const c = new Set(S.settings?.catCollapsed || []); c.has(h.dataset.catfold) ? c.delete(h.dataset.catfold) : c.add(h.dataset.catfold); saveFold(c); }));
+  $('#catCollapse')?.addEventListener('click', ev => { ev.preventDefault(); saveFold(new Set(CAT_ORDER)); });
+  $('#catExpand')?.addEventListener('click', ev => { ev.preventDefault(); saveFold(new Set()); });
   $$('[data-catsel]').forEach(c => c.addEventListener('change', () => { c.checked ? CAT.sel.add(c.dataset.catsel) : CAT.sel.delete(c.dataset.catsel); catRender(); }));
   $$('[data-catone]').forEach(b => b.addEventListener('click', () => go([b.dataset.catone])));
   $$('[data-catkeep]').forEach(c => c.addEventListener('change', async () => {
@@ -162,8 +194,8 @@ function catRender() {
     CAT.list.state = r; catRender(); catWatch();
   }));
   $('#catSel')?.addEventListener('click', () => go([...CAT.sel]));
-  $('#catAll')?.addEventListener('click', () => go(need.filter(([, n]) => n).map(([e]) => e.id)));
-  $('#catUpd')?.addEventListener('click', () => go(need.filter(([, n]) => n === 'update').map(([e]) => e.id)));
+  $('#catAll')?.addEventListener('click', () => go(vis.filter(([, n]) => n).map(([e]) => e.id)));
+  $('#catUpd')?.addEventListener('click', () => go(vis.filter(([, n]) => n === 'update').map(([e]) => e.id)));
   $$('[data-catcancel]').forEach(b => b.addEventListener('click', async () => { CAT.list.state = await api('/api/catalog/cancel', { key: b.dataset.catcancel }); catRender(); }));
   $('#catCancelAll')?.addEventListener('click', async () => { CAT.list.state = await api('/api/catalog/cancel', {}); catRender(); });
   $$('[data-catuse]').forEach(b => b.addEventListener('click', () => {
@@ -189,5 +221,9 @@ function catWatch() {
     if ($('#dlgCatalog').open) catRender();
   }, 500);
 }
+
+const CAT_GROUPS = { tools: 'Bootable utilities', os: 'Operating systems', gaming: 'Gaming' };
+const CAT_ORDER = Object.keys(CAT_GROUPS);
+function catGroupOf(e) { return CAT_GROUPS[e.group] ? e.group : 'tools'; }
 
 function baseName(p) { return String(p || '').split(/[\\/]/).pop(); }

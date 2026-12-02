@@ -4,6 +4,22 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.6 - 2026-12-02
+
+- **Update all ISOs on the main Multiboot USB panel:** next to the Ventoy update button,
+  *Update all ISOs (n)* updates every ISO on the stick that has a newer release (each one
+  checked, then replacing the old one unless it is switched to Keep). It says when everything
+  is already the newest, or while DiskWorks is still asking the publishers.
+- **Downloads list: filters and sections.** Filter by type (*Bootable utilities*,
+  *Operating systems*, *Gaming*), by status (*Updates available*, *Not on the drive* /
+  *Not downloaded*) and by name (search box). *Download all* and *Update all* act on what the
+  filter shows. Click a section heading to collapse or expand it (*collapse all* /
+  *expand all*); DiskWorks remembers which sections are collapsed.
+- **Gaming has its own section** — Pop!_OS, CachyOS and Bazzite were listed at the very
+  bottom of *Operating systems*, below Windows 11, where they were easy to miss.
+- **Fix:** after the ISO list had refreshed a few times, one click on some buttons of the
+  Multiboot USB panel (e.g. *Update Ventoy*) could act more than once.
+
 ## 0.5.5 - 2026-12-02
 
 - **New: gaming distributions** in *Downloads…*: Pop!_OS (Intel / AMD and NVIDIA builds),

@@ -67,7 +67,29 @@ async function vtLoadIsos(t) {
 }
 
 function vtPaintIsos(t) {
-  const box = $('#vtIsos'); if (box && IM.mode === 'ventoy') { box.innerHTML = vtIsoCard(t); wireVentoy(t); }
+  if (IM.mode !== 'ventoy') return;
+  const box = $('#vtIsos'), drv = $('#vtDrive');
+  if (drv) { const open = drv.querySelector('details')?.open; drv.innerHTML = vtDriveCard(t); if (open) drv.querySelector('details').open = true; }
+  if (box) box.innerHTML = vtIsoCard(t);
+  wireVentoy(t);
+}
+
+/* the "Update all ISOs" row of the drive card */
+function vtUpdAllRow(t) {
+  const p = vtDataPart(t);
+  let btn, hint;
+  if (!p?.mount) { btn = 'disabled'; hint = 'Open the Ventoy partition (below) to check its ISOs.'; }
+  else if (VT.isosFor !== vtKey(t) || !VT.isos?.files) { btn = 'disabled'; hint = 'Reading the ISOs…'; }
+  else {
+    const n = Object.keys(vtUpdatable()).length;
+    const looking = Object.values(VT.newest).some(x => x?.looking);
+    const busy = Object.values(VT.upd || {}).some(j => !['done', 'error'].includes(j.phase));
+    if (busy) { btn = 'disabled'; hint = 'Updating ISOs…'; }
+    else if (n) { btn = ''; hint = `${n} ISO${n > 1 ? 's have' : ' has'} a newer release; each is downloaded from its publisher, checked, then replaces the old one (unless it is switched to Keep).`; }
+    else { btn = 'disabled'; hint = looking ? 'Checking the publishers for newer releases…' : (VT.isos.files.length ? 'Every ISO DiskWorks recognises is the newest release.' : 'No ISOs on the drive yet.'); }
+    return `<div class="row wrap" style="margin-top:8px"><button class="btn" id="vtUpdAllTop" ${btn}>Update all ISOs${n ? ` (${n})` : ''}</button><span class="hint">${esc(hint)}</span></div>`;
+  }
+  return `<div class="row wrap" style="margin-top:8px"><button class="btn" id="vtUpdAllTop" ${btn}>Update all ISOs</button><span class="hint">${esc(hint)}</span></div>`;
 }
 
 /* one file's status: is the newest release of what it is on the stick? */
@@ -162,6 +184,7 @@ function vtDriveCard(t) {
     h += `<div class="row wrap" style="margin-top:12px">`;
     h += `<button class="btn primary" id="vtUpdate" ${ver && !IM.running && !blocked ? '' : 'disabled'}>${newer ? `Update to Ventoy ${esc(ver)}` : `Reinstall Ventoy ${esc(ver || '')} boot files`}</button>`;
     h += `<span class="hint">${newer ? 'Your ISOs and files stay where they are.' : 'Already up to date; this only rewrites the boot files. Your ISOs stay.'}</span></div>`;
+    h += vtUpdAllRow(t);
     h += `<details style="margin-top:10px"><summary class="hint">Start over: erase the drive and install Ventoy fresh</summary>${vtInstallBlock(t, ver, blocked)}</details>`;
   } else {
     h += `<div class="hint" style="margin-top:12px">${esc(t.name)} has no Ventoy on it.</div>`;
@@ -227,12 +250,16 @@ async function renderVentoy(body) {
   if (t && VT.probe[vtKey(t)]?.ventoy && vtDataPart(t)?.mount && VT.isosFor !== vtKey(t)) { await vtLoadIsos(t); if (IM.mode === 'ventoy') renderImage(); }
 }
 
+/* wire an element once: the panel is repainted in parts, and a second listener on an
+   element that was not redrawn would make one click act twice */
+function bind(el, ev, fn) { if (!el || el['_dw_' + ev]) return; el['_dw_' + ev] = true; el.addEventListener(ev, fn); }
+
 function wireVentoy(t) {
-  $('#imgShowAll')?.addEventListener('change', e => { IM.showAll = e.target.checked; renderImage(); });
-  $$('input[name=imgTarget]').forEach(r => r.addEventListener('change', () => { IM.disk = r.value; IM.result = null; renderImage(); }));
-  $$('input[name=vtStyle]').forEach(r => r.addEventListener('change', () => { VT.style = r.value; }));
-  $('#vtRecheck')?.addEventListener('click', async e => { e.preventDefault(); const c = await api('/api/ventoy/check', {}); if (!c.error) VT.status = c; renderImage(); });
-  $('#vtFetch')?.addEventListener('click', async () => {
+  bind($('#imgShowAll'), 'change', e => { IM.showAll = e.target.checked; renderImage(); });
+  $$('input[name=imgTarget]').forEach(r => bind(r, 'change', () => { IM.disk = r.value; IM.result = null; renderImage(); }));
+  $$('input[name=vtStyle]').forEach(r => bind(r, 'change', () => { VT.style = r.value; }));
+  bind($('#vtRecheck'), 'click', async e => { e.preventDefault(); const c = await api('/api/ventoy/check', {}); if (!c.error) VT.status = c; renderImage(); });
+  bind($('#vtFetch'), 'click', async () => {
     const r = await api('/api/ventoy/fetch', { version: vtLatest() });
     if (r.error) { toast(r.error, 5000); return; }
     VT.status = r; renderImage();
@@ -244,32 +271,33 @@ function wireVentoy(t) {
       if (IM.mode === 'ventoy') renderImage();
     }, 500);
   });
-  $('#vtUnlock')?.addEventListener('click', async () => { const r = await unlockAndWait(); if (!r.ok) toast(r.message, 5000); renderImage(); });
-  $('#vtInstall')?.addEventListener('click', () => vtStart('install', t));
-  $('#vtUpdate')?.addEventListener('click', () => vtStart('update', t));
-  $('#vtOpen')?.addEventListener('click', async () => {
+  bind($('#vtUnlock'), 'click', async () => { const r = await unlockAndWait(); if (!r.ok) toast(r.message, 5000); renderImage(); });
+  bind($('#vtInstall'), 'click', () => vtStart('install', t));
+  bind($('#vtUpdate'), 'click', () => vtStart('update', t));
+  bind($('#vtOpen'), 'click', async () => {
     const p = vtDataPart(t);
     const r = await api('/api/access/open', { part: p.id });
     if (r.error) { toast(r.error, 6000); return; }
     await loadTargets(); VT.isosFor = null; renderImage();
   });
-  $('#vtRefreshIsos')?.addEventListener('click', async () => { await loadTargets(); VT.isosFor = null; VT.newest = {}; renderImage(); });
-  $$('[data-vtkeep]').forEach(c => c.addEventListener('change', async () => {
+  bind($('#vtRefreshIsos'), 'click', async () => { await loadTargets(); VT.isosFor = null; VT.newest = {}; renderImage(); });
+  $$('[data-vtkeep]').forEach(c => bind(c, 'change', async () => {
     const r = await api('/api/catalog/keep', { drive: vtDataPart(t).mount, rel: c.dataset.vtkeep, keep: c.checked });
     if (r.error) { toast(r.error, 5000); c.checked = !c.checked; return; }
     if (VT.ident[c.dataset.vtkeep]) VT.ident[c.dataset.vtkeep].keep = c.checked;
     vtPaintIsos(t);
   }));
-  $$('[data-vtupd]').forEach(b => b.addEventListener('click', () => vtUpdate(t, [b.dataset.vtupd])));
-  $('#vtUpdAll')?.addEventListener('click', () => vtUpdate(t, Object.keys(vtUpdatable())));
-  $$('[data-vtrm]').forEach(b => b.addEventListener('click', async () => {
+  $$('[data-vtupd]').forEach(b => bind(b, 'click', () => vtUpdate(t, [b.dataset.vtupd])));
+  bind($('#vtUpdAll'), 'click', () => vtUpdate(t, Object.keys(vtUpdatable())));
+  bind($('#vtUpdAllTop'), 'click', () => vtUpdate(t, Object.keys(vtUpdatable())));
+  $$('[data-vtrm]').forEach(b => bind(b, 'click', async () => {
     const rel = b.dataset.vtrm;
     if (!confirm(`Remove ${rel} from the Ventoy drive?`)) return;
     const r = await api('/api/ventoy/isos/remove', { mount: vtDataPart(t).mount, rel });
     if (r.error) { toast(r.error, 5000); return; }
     VT.isos = r; renderImage();
   }));
-  $('#vtAdd')?.addEventListener('click', async () => {
+  bind($('#vtAdd'), 'click', async () => {
     const p = vtDataPart(t);
     let path;
     const pk = await api('/api/image/pick', { kind: 'open' });
@@ -280,17 +308,17 @@ function wireVentoy(t) {
     if (r.error) { toast(r.error, 6000); return; }
     vtWatchCopy(t);
   });
-  $('#vtUtil')?.addEventListener('click', () => {
+  bind($('#vtUtil'), 'click', () => {
     const p = vtDataPart(t);
     openCatalog('ventoy', async path => {
       const r = await api('/api/ventoy/isos/add', { mount: p.mount, path, fs: VT.probe[vtKey(t)]?.dataFs || p.fs });
       if (r.error) { toast(r.error, 6000); return; }
       vtWatchCopy(t);
     }, { drive: p.mount, onDrive: (VT.isos?.files || []).map(f => f.rel.split('/').pop()),
-         onDone: async () => { await vtLoadIsos(t); const box = $('#vtIsos'); if (box && IM.mode === 'ventoy') { box.innerHTML = vtIsoCard(t); wireVentoy(t); } } });
+         onDone: async () => { await vtLoadIsos(t); vtPaintIsos(t); } });
   });
-  $('#vtCopyCancel')?.addEventListener('click', () => api('/api/ventoy/copy/cancel', {}));
-  $('#imgCancel')?.addEventListener('click', () => api('/api/image/cancel', {}));
+  bind($('#vtCopyCancel'), 'click', () => api('/api/ventoy/copy/cancel', {}));
+  bind($('#imgCancel'), 'click', () => api('/api/image/cancel', {}));
 }
 
 function vtWatchCopy(t) {
@@ -299,7 +327,7 @@ function vtWatchCopy(t) {
     const c = await api('/api/ventoy/copy'); if (c.error) return;
     VT.copy = c;
     if (!c.running) { clearInterval(VT.copyTimer); await vtLoadIsos(t); }
-    if (IM.mode === 'ventoy') { const box = $('#vtIsos'); if (box) { box.innerHTML = vtIsoCard(t); wireVentoy(t); } }
+    vtPaintIsos(t);
   };
   VT.copyTimer = setInterval(tick, 500); tick();
 }

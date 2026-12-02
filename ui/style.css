@@ -398,3 +398,17 @@ table.grid.isos td.what { white-space: normal; min-width: 220px; }
 .keep-tg input:checked { background: var(--accent); }
 .keep-tg input:checked::after { left: 15px; }
 .keep-tg input:checked + span { color: var(--accent); font-weight: 600; }
+/* downloads list: filters and collapsible sections */
+.cat-filters { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-bottom: 4px; }
+.cat-filters .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.cat-filters input[type=search] { flex: 1 1 160px; min-width: 120px; padding: 4px 10px; font-size: 13px; border-radius: 14px; }
+.cat-filters a { font-size: 12.5px; }
+.chip { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 14px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
+.chip span { color: var(--muted); font-size: 11.5px; margin-left: 2px; }
+.chip:hover { border-color: var(--soft); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip.on span { color: rgba(255,255,255,.85); }
+.cat-group { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+.cat-group .fold { width: 12px; display: inline-block; color: var(--muted); }
+.cat-group:hover { color: var(--text); }
+.cat-group.shut { margin-bottom: 8px; }
