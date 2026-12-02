@@ -414,3 +414,8 @@ table.grid.isos td.what { white-space: normal; min-width: 220px; }
 .cat-group.shut { margin-bottom: 8px; }
 table.grid.isos th.sel, table.grid.isos td.sel { width: 26px; padding-right: 0; }
 table.grid.isos tr.sel { background: var(--accent-soft); }
+table.grid.isos tr.grp { cursor: pointer; background: transparent; }
+table.grid.isos tr.grp:hover { background: var(--accent-soft); }
+table.grid.isos tr.grp td { padding-top: 14px; font-size: 12.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+table.grid.isos tr.grp .soft { text-transform: none; letter-spacing: 0; font-weight: 400; }
+table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }

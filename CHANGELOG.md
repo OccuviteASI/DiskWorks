@@ -4,6 +4,13 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.8 - 2026-12-02
+
+- **The stick's ISO list is split into sections:** *Bootable utilities*, *Operating systems*,
+  *Gaming* and *Not recognised*, each with its number of files, their size and how many have
+  updates. Click a section heading to collapse or expand it; DiskWorks remembers it.
+- **Update all** now sits right after *Add ISO…* (before *Downloads…*) in the stick's toolbar.
+
 ## 0.5.7 - 2026-12-02
 
 - **Delete several ISOs from a Ventoy stick at once.**

@@ -68,6 +68,29 @@ async function vtLoadIsos(t) {
   });
 }
 
+/* the ISO list in sections, like the downloads list: utilities, operating systems, gaming, and
+   files DiskWorks does not recognise; a section can be collapsed (remembered in the settings) */
+const VT_GROUPS = { tools: 'Bootable utilities', os: 'Operating systems', gaming: 'Gaming', other: 'Not recognised' };
+function vtGroupOf(f) { const g = VT.ident[f.rel]?.id ? (VT.ident[f.rel].group || 'tools') : 'other'; return VT_GROUPS[g] ? g : 'tools'; }
+/* [[group, null] heading, [group, file], ...] in section order; a collapsed section keeps only its heading */
+function vtGroupedFiles(files) {
+  const shut = new Set(S.settings?.vtCollapsed || []), out = [];
+  for (const g of Object.keys(VT_GROUPS)) {
+    const inG = files.filter(f => vtGroupOf(f) === g);
+    if (!inG.length) continue;
+    out.push([g, null]);
+    if (!shut.has(g)) inG.forEach(f => out.push([g, f]));
+  }
+  return out;
+}
+function vtGroupRow(g, files) {
+  const shut = new Set(S.settings?.vtCollapsed || []).has(g);
+  const inG = files.filter(f => vtGroupOf(f) === g);
+  const upd = new Set(Object.values(vtUpdatable())).size ? inG.filter(f => Object.values(vtUpdatable()).includes(f)).length : 0;
+  const size = inG.reduce((a, f) => a + f.size, 0);
+  return `<tr class="grp ${shut ? 'shut' : ''}" data-vtfold="${g}" title="Click to ${shut ? 'expand' : 'collapse'}"><td colspan="6"><span class="fold">${shut ? '▸' : '▾'}</span>${VT_GROUPS[g]} <span class="soft">(${inG.length} · ${fmtBytes(size)}${upd ? ` · ${upd} update${upd > 1 ? 's' : ''}` : ''})</span></td></tr>`;
+}
+
 function vtPaintIsos(t) {
   if (IM.mode !== 'ventoy') return;
   const box = $('#vtIsos'), drv = $('#vtDrive');
@@ -214,7 +237,7 @@ function vtIsoCard(t) {
   if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
   if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button><button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}</div>`;
+  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}<button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button><button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button></div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
@@ -226,7 +249,8 @@ function vtIsoCard(t) {
   h += `<div class="row wrap" style="margin-top:12px"><span class="hint">${esc(p.mount)} · ${fmtBytes(L.free)} free of ${fmtBytes(L.total)}${L.config ? ' · ventoy/ventoy.json present' : ''}</span></div>
     <div class="progress" style="height:8px;margin:6px 0 10px"><div class="bar" style="width:${L.total ? (100 * used / L.total).toFixed(1) : 0}%"></div></div>`;
   if (!L.files.length) h += `<p class="hint">No ISO or image files yet. Ventoy will list every .iso, .img, .wim, .vhd(x) and .efi file it finds on this partition.</p>`;
-  else h += `<div class="tablewrap"><table class="grid isos"><thead><tr><th class="sel"><input type="checkbox" id="vtSelAll" title="Select all files" ${L.files.length && L.files.every(f => VT.selFiles.has(f.rel)) ? 'checked' : ''}></th><th>File</th><th>What it is</th><th class="num">Size</th><th title="Keep the file when its update is downloaded">Keep</th><th></th></tr></thead><tbody>${L.files.map(f => {
+  else h += `<div class="tablewrap"><table class="grid isos"><thead><tr><th class="sel"><input type="checkbox" id="vtSelAll" title="Select all files" ${L.files.length && L.files.every(f => VT.selFiles.has(f.rel)) ? 'checked' : ''}></th><th>File</th><th>What it is</th><th class="num">Size</th><th title="Keep the file when its update is downloaded">Keep</th><th></th></tr></thead><tbody>${vtGroupedFiles(L.files).map(([g, f]) => {
+    if (!f) return vtGroupRow(g, L.files);
     const upd = vtUpdatable(), st = vtFileState(f);
     const canUpd = st.known && upd[st.it.id] === f;
     return `<tr class="${VT.selFiles.has(f.rel) ? 'sel' : ''}"><td class="sel"><input type="checkbox" data-vtsel="${esc(f.rel)}" ${VT.selFiles.has(f.rel) ? 'checked' : ''}></td><td>${esc(f.rel)}</td><td class="what">${vtWhat(f)}</td><td class="num">${fmtBytes(f.size)}</td><td><label class="keep-tg" title="Keep ${esc(f.rel)} when its update is downloaded (otherwise the update replaces it)"><input type="checkbox" data-vtkeep="${esc(f.rel)}" ${VT.ident[f.rel]?.keep ? 'checked' : ''}><span></span></label></td><td style="text-align:right;white-space:nowrap">${canUpd ? `<button class="btn small primary" data-vtupd="${esc(st.it.id)}" title="Download ${esc(st.lt.version)} from the publisher onto the drive; ${VT.ident[f.rel]?.keep ? 'this file is marked Keep, so it stays' : 'it replaces this file once it has been checked'}">Update</button> ` : ''}<button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`; }).join('')}</tbody></table></div>`;
@@ -288,6 +312,10 @@ function wireVentoy(t) {
     if (r.error) { toast(r.error, 5000); c.checked = !c.checked; return; }
     if (VT.ident[c.dataset.vtkeep]) VT.ident[c.dataset.vtkeep].keep = c.checked;
     vtPaintIsos(t);
+  }));
+  $$('[data-vtfold]').forEach(r => bind(r, 'click', () => {
+    const c = new Set(S.settings?.vtCollapsed || []); c.has(r.dataset.vtfold) ? c.delete(r.dataset.vtfold) : c.add(r.dataset.vtfold);
+    S.settings.vtCollapsed = [...c]; api('/api/settings', { patch: { vtCollapsed: [...c] } }); vtPaintIsos(t);
   }));
   $$('[data-vtsel]').forEach(c => bind(c, 'change', () => { c.checked ? VT.selFiles.add(c.dataset.vtsel) : VT.selFiles.delete(c.dataset.vtsel); vtPaintIsos(t); }));
   bind($('#vtSelAll'), 'change', ev => { VT.selFiles = new Set(ev.target.checked ? (VT.isos?.files || []).map(f => f.rel) : []); vtPaintIsos(t); });

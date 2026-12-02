@@ -557,7 +557,8 @@ def identify_files(mount: str) -> list[dict]:
                             item["unknown"] = True       # the label names the product, not its version
                         break
             if item["id"]:
-                item["name"] = next(e["name"] for e in CATALOG if e["id"] == item["id"])
+                ent = next(e for e in CATALOG if e["id"] == item["id"])
+                item["name"], item["group"] = ent["name"], ent.get("group", "tools")
             out.append(item)
     out.sort(key=lambda x: x["rel"].lower())
     return out
