@@ -389,3 +389,4 @@ details.card.sub .tablewrap { margin-top: 10px; max-height: 420px; }
 .cat-chk input:disabled { opacity: .35; }
 .cat-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 10px; border-bottom: 1px solid var(--line); position: sticky; top: -14px; background: var(--card); z-index: 1; }
 .good-text { color: var(--good); }
+.cat-group { margin: 14px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

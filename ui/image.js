@@ -58,7 +58,7 @@ function renderImage() {
   if (!S.status?.features?.image) { body.innerHTML = '<p class="hint">Imaging is being wired up in this build.</p>'; return; }
   if (IM.mode === 'ventoy') { renderVentoy(body); return; }
   const manual = !S.windowed;
-  const pathField = (id, label, val, hint) => `<div class="field"><label>${label}</label><div class="row"><input type="text" id="${id}" value="${esc(val)}" placeholder="${manual ? 'Type the full path' : 'Choose a file…'}" spellcheck="false"><button class="btn" id="${id}Browse">Browse…</button>${id === 'imgPath' && IM.mode === 'write' ? '<button class="btn" id="imgUtil" title="FreeDOS, Memtest86+, GParted Live, SystemRescue and more, from their publishers">Utilities…</button>' : ''}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  const pathField = (id, label, val, hint) => `<div class="field"><label>${label}</label><div class="row"><input type="text" id="${id}" value="${esc(val)}" placeholder="${manual ? 'Type the full path' : 'Choose a file…'}" spellcheck="false"><button class="btn" id="${id}Browse">Browse…</button>${id === 'imgPath' && IM.mode === 'write' ? '<button class="btn" id="imgUtil" title="Utilities (FreeDOS, Memtest86+, GParted Live …) and operating systems (Ubuntu, Debian, Fedora …), from their publishers">Downloads…</button>' : ''}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   let html = '';
   if (IM.mode === 'write' || IM.mode === 'restore') {
     html += pathField('imgPath', IM.mode === 'write' ? 'Image or ISO file' : 'Backup image (.img, .img.zst) or any raw image', IM.path,

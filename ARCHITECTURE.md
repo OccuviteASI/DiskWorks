@@ -548,6 +548,15 @@ Ventoy drive (no fragmentation). Updates: the record `ventoy/diskworks.json` on 
 file, version, digest) or the entry's file-name pattern says what is there; the new version is
 checked before the old file is removed, on the stick and in `Downloads/DiskWorks`.
 
+Operating systems (0.5.3) are catalogue entries in their own group. File names are **read from
+the publisher's checksum list** (`pick`: Debian `SHA256SUMS`, Rocky / Alma `CHECKSUM`, Arch
+`sha256sums.txt`, Ubuntu `SHA256SUMS` of the newest LTS series, Mint `sha256sum.txt`, openSUSE's
+`Current.iso.sha256`, Proxmox `SHA256SUMS`, Memtest86+ `sha256sum.txt`), Fedora's from
+`releases.json` (link + SHA-256). Windows is `manual`: the user downloads from Microsoft's page;
+DiskWorks reads that page's SHA-256 table and checks the file (`/api/catalog/check`). With
+*Keep old versions* an update does not remove the previous file. Memtest86+ on a stick is put
+in `ventoy/ventoy.json` → `auto_memdisk` (Ventoy boots it only in memdisk mode on BIOS).
+
 ## 10. Bundled assets and build pipeline
 
 What ships today. Planned bundles are listed separately below; `fetch-helpers.py` is the

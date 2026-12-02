@@ -125,7 +125,7 @@ function vtIsoCard(t) {
   else h += `<div class="tablewrap"><table class="grid"><thead><tr><th>File</th><th class="num">Size</th><th></th></tr></thead><tbody>${L.files.map(f =>
     `<tr><td>${esc(f.rel)}</td><td class="num">${fmtBytes(f.size)}</td><td style="text-align:right"><button class="btn small" data-vtrm="${esc(f.rel)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap" style="margin-top:10px"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''}>Utilities…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
+  h += `<div class="row wrap" style="margin-top:10px"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button><button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button></div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;

@@ -787,3 +787,16 @@ def remove_iso(mount: str, rel: str) -> None:
     if not p.lower().endswith(BOOT_EXT) or not os.path.isfile(p):
         raise RuntimeError("Only boot files (.iso, .img, …) can be removed here.")
     os.remove(p)
+    # forget it in DiskWorks' record on the stick and in Ventoy's auto_memdisk list
+    try:
+        import dw_catalog
+        rel_n = os.path.relpath(p, os.path.realpath(mount)).replace(os.sep, "/")
+        rec = dw_catalog.read_stick_record(mount)
+        gone = [k for k, r in rec.items() if (r.get("rel") or r.get("file")) == rel_n]
+        if gone:
+            for k in gone:
+                rec.pop(k)
+            dw_catalog.write_stick_record(mount, rec)
+        dw_catalog.ventoy_memdisk(mount, remove=rel_n)
+    except (OSError, ValueError):
+        pass

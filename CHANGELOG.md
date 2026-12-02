@@ -4,6 +4,31 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.3 - 2026-12-02
+
+- **New: operating systems.** *Downloads…* (Write mode and the Ventoy view) now lists
+  operating systems beside the utilities: Ubuntu Desktop and Server (newest LTS), Debian
+  (network installer, Live GNOME, Live KDE), Fedora Workstation and KDE, Linux Mint
+  (Cinnamon), Arch Linux, openSUSE Tumbleweed, Rocky Linux and AlmaLinux (minimal), and
+  Proxmox VE. Like the utilities, each comes from its publisher, is checked against the
+  publisher's own SHA-256, can be downloaded several at a time, and shows when a newer
+  release is out.
+- **Windows 11:** *Microsoft's download page* opens Microsoft's page, where you download the
+  ISO; *Check a downloaded ISO…* then checks it against the SHA-256 table Microsoft publishes
+  there (e.g. "English 64-bit") and puts it on the Ventoy stick. A newer Windows 11 release is
+  shown the same way. (DiskWorks does not download Windows itself.)
+- **Keep old versions when updating:** a switch in the downloads list. On, an update adds the
+  newest beside the version you have (on the stick and on this computer); off, it replaces it
+  once the new one is checked, as before.
+- **Fix: Memtest86+ download.** 9.00 renamed its file (`mt86plus_9.00_x86_64.iso.zip`), so
+  the name DiskWorks expected had no checksum. File names are now taken from the
+  publisher's own checksum list instead of being predicted. The image is saved as
+  `mt86plus_9.00_x86_64.iso` (not a bare `memtest.iso`), and on a Ventoy stick it is added to
+  Ventoy's `auto_memdisk` list, because Ventoy only boots it in memdisk mode on BIOS PCs.
+- Removing a file from a Ventoy stick also removes it from that list and from DiskWorks'
+  record on the stick.
+- Lookups retry once when a mirror drops the connection.
+
 ## 0.5.2 - 2026-12-02
 
 - **Several utilities at once.** The utilities list has a tick box on every row and

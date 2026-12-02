@@ -54,9 +54,9 @@ CATALOG = [
     {"id": "memtest86plus", "name": "Memtest86+", "licence": "GPL-2.0", "home": "https://www.memtest.org/",
      "blurb": "Memory (RAM) tester; boots on BIOS and UEFI.",
      "find": {"kind": "gh", "repo": "memtest86plus/memtest86plus", "strip": "v"},
-     "file": "https://memtest.org/download/v{v}/mt86plus_{v}_64.iso.zip",
-     "sums": ["https://memtest.org/download/v{v}/sha256sum.txt", "https://memtest.org/download/v{v}/SHA256SUMS",
-              "https://memtest.org/download/v{v}/mt86plus_{v}_64.iso.zip.sha256"],
+     # 9.00 renamed the x86 file (mt86plus_9.00_x86_64.iso.zip): take the name from the publisher's list
+     "pick": {"sums": "https://memtest.org/download/v{v}/sha256sum.txt", "re": r"mt86plus_(?P<v>[\d.]+)_x86_64\.iso\.zip"},
+     "sums": [],
      "member": r"\.iso$", "use": ["ventoy", "write"]},
     {"id": "gparted", "name": "GParted Live", "licence": "GPL", "home": "https://gparted.org/",
      "blurb": "Partition editor on a small Linux live system.",
@@ -96,11 +96,88 @@ CATALOG = [
      "use": ["ventoy", "write"]},
 ]
 
+# Operating systems (0.5.3). Each publisher's own checksum list names the current ISO, so
+# DiskWorks takes the file name from it ("pick") rather than predicting it; the series
+# folder (Ubuntu LTS, Mint, Rocky, Alma) or Fedora's releases.json give the newest release.
+OS_CATALOG = [
+    {"id": "ubuntu-desktop", "group": "os", "name": "Ubuntu Desktop (LTS)", "licence": "free software", "home": "https://ubuntu.com/",
+     "blurb": "The newest long-term-support release of Ubuntu's desktop.",
+     "find": {"kind": "series", "url": "https://releases.ubuntu.com/", "re": r'href="(\d\d\.04)/"', "lts": True},
+     "pick": {"sums": "https://releases.ubuntu.com/{v}/SHA256SUMS", "re": r"ubuntu-(?P<v>[\d.]+)-desktop-amd64\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^ubuntu-(?P<v>[\d.]+)-desktop-amd64\.iso$"},
+    {"id": "ubuntu-server", "group": "os", "name": "Ubuntu Server (LTS)", "licence": "free software", "home": "https://ubuntu.com/server",
+     "blurb": "The newest long-term-support release of Ubuntu Server.",
+     "find": {"kind": "series", "url": "https://releases.ubuntu.com/", "re": r'href="(\d\d\.04)/"', "lts": True},
+     "pick": {"sums": "https://releases.ubuntu.com/{v}/SHA256SUMS", "re": r"ubuntu-(?P<v>[\d.]+)-live-server-amd64\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^ubuntu-(?P<v>[\d.]+)-live-server-amd64\.iso$"},
+    {"id": "debian-netinst", "group": "os", "name": "Debian (network installer)", "licence": "free software", "home": "https://www.debian.org/",
+     "blurb": "Debian stable's small installer; fetches the rest during installation.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS", "re": r"debian-(?P<v>[\d.]+)-amd64-netinst\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^debian-(?P<v>[\d.]+)-amd64-netinst\.iso$"},
+    {"id": "debian-live-gnome", "group": "os", "name": "Debian Live (GNOME)", "licence": "free software", "home": "https://www.debian.org/",
+     "blurb": "Debian stable as a live desktop you can try and install.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/SHA256SUMS", "re": r"debian-live-(?P<v>[\d.]+)-amd64-gnome\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^debian-live-(?P<v>[\d.]+)-amd64-gnome\.iso$"},
+    {"id": "debian-live-kde", "group": "os", "name": "Debian Live (KDE Plasma)", "licence": "free software", "home": "https://www.debian.org/",
+     "blurb": "Debian stable as a live KDE desktop you can try and install.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/SHA256SUMS", "re": r"debian-live-(?P<v>[\d.]+)-amd64-kde\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^debian-live-(?P<v>[\d.]+)-amd64-kde\.iso$"},
+    {"id": "fedora-workstation", "group": "os", "name": "Fedora Workstation", "licence": "free software", "home": "https://fedoraproject.org/",
+     "blurb": "Fedora's GNOME desktop, live.",
+     "find": {"kind": "json", "url": "https://fedoraproject.org/releases.json", "fields": {"arch": "x86_64", "variant": "Workstation"}, "link": r"Workstation-Live-[\d.-]+\.x86_64\.iso$"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^fedora-workstation-live-(?P<v>\d+)-[\d.]+\.x86_64\.iso$"},
+    {"id": "fedora-kde", "group": "os", "name": "Fedora KDE Plasma Desktop", "licence": "free software", "home": "https://fedoraproject.org/kde/",
+     "blurb": "Fedora with the KDE Plasma desktop, live.",
+     "find": {"kind": "json", "url": "https://fedoraproject.org/releases.json", "fields": {"arch": "x86_64", "variant": "KDE"}, "link": r"KDE-Desktop-Live-[\d.-]+\.x86_64\.iso$"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^fedora-kde-desktop-live-(?P<v>\d+)-[\d.]+\.x86_64\.iso$"},
+    {"id": "mint-cinnamon", "group": "os", "name": "Linux Mint (Cinnamon)", "licence": "free software", "home": "https://linuxmint.com/",
+     "blurb": "Linux Mint's flagship desktop, live.",
+     "find": {"kind": "series", "url": "https://mirrors.edge.kernel.org/linuxmint/stable/", "re": r'href="(\d+(?:\.\d+)?)/"'},
+     "pick": {"sums": "https://mirrors.edge.kernel.org/linuxmint/stable/{v}/sha256sum.txt", "re": r"linuxmint-(?P<v>[\d.]+)-cinnamon-64bit\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^linuxmint-(?P<v>[\d.]+)-cinnamon-64bit\.iso$"},
+    {"id": "arch", "group": "os", "name": "Arch Linux", "licence": "free software", "home": "https://archlinux.org/",
+     "blurb": "The monthly Arch Linux installation image.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://geo.mirror.pkgbuild.com/iso/latest/sha256sums.txt", "re": r"archlinux-(?P<v>\d{4}\.\d\d\.\d\d)-x86_64\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^archlinux-(?P<v>\d{4}\.\d\d\.\d\d)-x86_64\.iso$"},
+    {"id": "opensuse-tumbleweed", "group": "os", "name": "openSUSE Tumbleweed", "licence": "free software", "home": "https://get.opensuse.org/tumbleweed/",
+     "blurb": "openSUSE's rolling release (full installer DVD).",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://download.opensuse.org/tumbleweed/iso/openSUSE-Tumbleweed-DVD-x86_64-Current.iso.sha256",
+              "re": r"openSUSE-Tumbleweed-DVD-x86_64-Snapshot(?P<v>\d{8})-Media\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^opensuse-tumbleweed-dvd-x86_64-snapshot(?P<v>\d{8})-media\.iso$"},
+    {"id": "rocky-minimal", "group": "os", "name": "Rocky Linux (minimal)", "licence": "free software", "home": "https://rockylinux.org/",
+     "blurb": "Enterprise Linux, compatible with RHEL: the minimal installer.",
+     "find": {"kind": "series", "url": "https://download.rockylinux.org/pub/rocky/", "re": r'href="(\d+\.\d+)/"'},
+     "pick": {"sums": "https://download.rockylinux.org/pub/rocky/{v}/isos/x86_64/CHECKSUM", "re": r"Rocky-(?P<v>\d+\.\d+)-\d+\.\d+-x86_64-minimal\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^rocky-(?P<v>\d+\.\d+)-\d+\.\d+-x86_64-minimal\.iso$"},
+    {"id": "alma-minimal", "group": "os", "name": "AlmaLinux (minimal)", "licence": "free software", "home": "https://almalinux.org/",
+     "blurb": "Enterprise Linux, compatible with RHEL: the minimal installer.",
+     "find": {"kind": "series", "url": "https://repo.almalinux.org/almalinux/", "re": r'href="(\d+\.\d+)/"'},
+     "pick": {"sums": "https://repo.almalinux.org/almalinux/{v}/isos/x86_64/CHECKSUM", "re": r"AlmaLinux-(?P<v>\d+\.\d+)-x86_64-minimal\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^almalinux-(?P<v>\d+\.\d+)-x86_64-minimal\.iso$"},
+    {"id": "proxmox-ve", "group": "os", "name": "Proxmox VE", "licence": "AGPL-3.0", "home": "https://www.proxmox.com/proxmox-virtual-environment/",
+     "blurb": "Virtualisation server (KVM and containers) installer.",
+     "find": {"kind": "none"},
+     "pick": {"sums": "https://enterprise.proxmox.com/iso/SHA256SUMS", "re": r"proxmox-ve_(?P<v>[\d.]+-\d+)\.iso"},
+     "sums": [], "use": ["ventoy", "write"], "match": r"^proxmox-ve_(?P<v>[\d.]+-\d+)\.iso$"},
+    {"id": "windows11", "group": "os", "name": "Windows 11 (x64)", "licence": "Microsoft licence; needs a product key", "home": "https://www.microsoft.com/software-download/windows11",
+     "blurb": "Download the ISO from Microsoft's page yourself, then let DiskWorks check it against the SHA-256 Microsoft publishes there and put it on the stick. Boots from Ventoy.",
+     "find": {"kind": "page", "url": "https://www.microsoft.com/en-us/software-download/windows11", "re": r"Version (\d\dH\d)"},
+     "manual": True, "sums": [], "use": ["ventoy"], "match": r"^win11_(?P<v>\d\dh\d)_[\w().-]*\.iso$"},
+]
+CATALOG += OS_CATALOG
+
+
 # How each utility's file is recognised on a Ventoy stick it was copied to by hand (lower-case
 # file name; group v, or mver built from the groups, is the version when the name carries one).
 MATCH = {
     "freedos-cd": {"match": r"^fd(?P<a>\d)(?P<b>\d+)live\.iso$", "mver": "{a}.{b}"},
-    "memtest86plus": {"match": r"^(mt86plus_(?P<v>[\d.]+)_\w+|memtest[\w.-]*)\.iso$"},
+    # Ventoy boots Memtest86+ 9.00 under BIOS only in memdisk mode (checked in QEMU): listed in auto_memdisk
+    "memtest86plus": {"match": r"^(mt86plus_(?P<v>[\d.]+)_\w+|memtest[\w.-]*)\.iso$", "fixedname": True, "memdisk": True},
     "gparted": {"match": r"^gparted-live-(?P<v>[\d.]+-\d+)-amd64\.iso$"},
     "systemrescue": {"match": r"^systemrescue-(?P<v>[\d.]+)-amd64\.iso$"},
     "rescuezilla": {"match": r"^rescuezilla-(?P<v>[\d.]+)-64bit\.\w+\.iso$"},
@@ -117,8 +194,18 @@ def _get(url: str, timeout: float = 30):
 
 
 def _text(url: str, limit: int = 4 << 20) -> str:
-    with _get(url) as r:
-        return r.read(limit).decode("utf-8", "replace")
+    """A small text file; a dropped connection (busy mirror) is retried once, an HTTP answer
+    such as 404 is not."""
+    for attempt in (1, 2):
+        try:
+            with _get(url) as r:
+                return r.read(limit).decode("utf-8", "replace")
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError):
+            if attempt == 2:
+                raise
+            time.sleep(1.5)
 
 
 def vkey(v: str) -> tuple:
@@ -191,11 +278,57 @@ def gh_latest(repo: str, asset_re: str | None = None) -> tuple[str, list[str]]:
         return j["tag_name"], names
 
 
+def pick_from_sums(entry: dict, fill: dict) -> dict:
+    """The file a publisher's checksum list names (newest by its version group), with the
+    list as the checksum source: the name is read, not predicted."""
+    pk = entry["pick"]
+    url = pk["sums"].format(**fill)
+    text = _text(url)
+    found = {}
+    for tok in re.findall(r"[^\s*()=:`|]+", text):
+        n = os.path.basename(tok)
+        m = re.fullmatch(pk["re"], n)
+        if m:
+            found[n] = m.groupdict().get("v") or ""
+    if not found:
+        listed = sorted({os.path.basename(t) for t in re.findall(r"[^\s*()=:`|]+\.(?:iso|img|zip)\b", text)})[:12]
+        raise RuntimeError(f"{entry['name']}: the publisher's list {url} names no file DiskWorks recognises"
+                           + (f" (it lists {', '.join(listed)})" if listed else "") + ".")
+    name = max(found, key=lambda n: (vkey(found[n]), n))
+    base = pk["dir"].format(**fill) if pk.get("dir") else url.rsplit("/", 1)[0] + "/"
+    return {"name": name, "version": found[name] or fill["v"], "url": base + name, "sums": [url]}
+
+
+def _series(f: dict) -> str:
+    vers = set(re.findall(f["re"], _text(f["url"])))
+    if f.get("lts"):                       # Ubuntu LTS: YY.04 in even years
+        vers = {v for v in vers if v.endswith(".04") and int(v[:2]) % 2 == 0}
+    if not vers:
+        raise RuntimeError(f"No release found at {f['url']}.")
+    return max(vers, key=vkey)
+
+
 def latest(entry: dict) -> dict:
     """{"version", "tag", "url", "sums": [...], "name"} for the newest release of an entry."""
     f = entry["find"]
     tag = asset = None
-    if f["kind"] == "sf":
+    if f["kind"] == "page":                # Windows: the user downloads it; the page has the version and hashes
+        m = re.search(f["re"], _text(f["url"]))
+        return {"version": m.group(1) if m else None, "tag": None, "url": None, "name": None, "sums": [], "manual": True, "page": f["url"]}
+    if f["kind"] == "json":                # Fedora's releases.json: link + SHA-256 per image, from Fedora itself
+        items = [x for x in json.loads(_text(f["url"]))
+                 if all(x.get(k) == v for k, v in f["fields"].items()) and re.fullmatch(r"\d+", str(x.get("version")))
+                 and re.search(f["link"], x.get("link", "")) and re.fullmatch(r"[0-9a-f]{64}", str(x.get("sha256", "")))]
+        if not items:
+            raise RuntimeError(f"No release of {entry['name']} found in {f['url']}.")
+        x = max(items, key=lambda x: int(x["version"]))
+        return {"version": str(x["version"]), "tag": None, "url": x["link"], "name": os.path.basename(urllib.parse.urlparse(x["link"]).path),
+                "sums": [], "digest": ["sha256", x["sha256"], f["url"]], "size": int(x.get("size") or 0) or None}
+    if f["kind"] == "none":
+        v = ""
+    elif f["kind"] == "series":
+        v = _series(f)
+    elif f["kind"] == "sf":
         rss = _text(f"https://sourceforge.net/projects/{f['project']}/rss?path={urllib.parse.quote(f['path'])}")
         vers = {m.group(1) for t in re.findall(r"<title><!\[CDATA\[(.*?)\]\]></title>", rss) for m in [re.search(f["re"], t)] if m}
         if not vers:
@@ -217,6 +350,8 @@ def latest(entry: dict) -> dict:
                 names.sort(key=lambda n: rank.get(re.search(f["asset"], n).group(1), 99))
             asset = names[0]
     fill = {"v": v, "vv": v.replace(".", ""), "tag": tag or v, "asset": asset or ""}
+    if entry.get("pick"):
+        return {"tag": tag} | pick_from_sums(entry, fill)
     url = entry["file"].format(**fill)
     return {"version": v, "tag": tag, "url": url, "name": os.path.basename(urllib.parse.urlparse(url).path),
             "sums": [s.format(**fill) for s in entry["sums"]]}
@@ -224,6 +359,8 @@ def latest(entry: dict) -> dict:
 
 def find_checksum(rel: dict) -> tuple[str, str, str]:
     """(algorithm, digest, source URL) from the publisher's checksum files; refuse without one."""
+    if rel.get("digest"):
+        return tuple(rel["digest"])
     tried = []
     for u in rel["sums"]:
         try:
@@ -291,12 +428,56 @@ def on_stick(mount: str) -> dict:
     return out
 
 
+def ventoy_memdisk(mount: str, add: str | None = None, remove: str | None = None) -> str | None:
+    """Keep a file in ventoy/ventoy.json's auto_memdisk list (Ventoy boots it in memdisk mode
+    without asking). Merged into the existing settings; an unreadable ventoy.json is left alone
+    and the reason returned."""
+    path = os.path.join(mount, "ventoy", "ventoy.json")
+    cfg = {}
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                return "ventoy/ventoy.json is not a JSON object; left as it is"
+        except (OSError, ValueError) as e:
+            return f"ventoy/ventoy.json could not be read ({e}); left as it is"
+    lst = cfg.get("auto_memdisk") if isinstance(cfg.get("auto_memdisk"), list) else []
+    norm = lambda r: "/" + r.replace(os.sep, "/").lstrip("/")
+    if remove:
+        lst = [x for x in lst if x != norm(remove)]
+    if add and norm(add) not in lst:
+        lst.append(norm(add))
+    if lst == (cfg.get("auto_memdisk") or []):
+        return None
+    cfg["auto_memdisk"] = lst
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".dwpart", "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=4)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".dwpart", path)
+    return None
+
+
 def up_to_date(have: dict | None, rel: dict) -> bool:
     if not have or have.get("unknown"):
         return False
     if have.get("version") and rel.get("version"):
-        return have["version"] == rel["version"]
+        return str(have["version"]).lower() == str(rel["version"]).lower()
     return have.get("file", "").lower() == rel.get("name", "").lower()
+
+
+def page_hashes(html_text: str) -> dict:
+    """{sha256: label} from a page's hash table (Microsoft's "Hash values for the ISO files for
+    each language": a label cell, then the hash cell)."""
+    import html as _html
+    t = re.sub(r"<[^>]+>", " | ", html_text)
+    t = re.sub(r"(\s*\|\s*)+", " | ", _html.unescape(t))
+    out = {}
+    for label, hexd in re.findall(r"\|\s*([^|]{2,80}?)\s*\|\s*([0-9A-Fa-f]{64})\b", t):
+        out.setdefault(hexd.lower(), label.strip())
+    return out
 
 
 def downloads_dir() -> str:
@@ -344,7 +525,7 @@ class Catalog:
     def listing(self, drive: str | None = None) -> dict:
         idx = self.index()
         stick = on_stick(drive) if drive else {}
-        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} |
+        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} | {"group": e.get("group", "tools"), "manual": bool(e.get("manual"))} |
                             {"latest": self.found.get(e["id"]), "have": idx.get(e["id"]), "onDrive": stick.get(e["id"])}
                             for e in CATALOG], "state": self.state(), "dir": downloads_dir()}
 
@@ -364,20 +545,22 @@ class Catalog:
             self.found[eid] = {"error": str(ex)}
         return self.found[eid]
 
-    def fetch_many(self, ids: list[str], to_drive: str | None = None) -> dict:
+    def fetch_many(self, ids: list[str], to_drive: str | None = None, keep: bool = False) -> dict:
         """Queue several downloads; the ones that cannot be queued say why (the rest still go)."""
         refused = {}
         for eid in ids:
             try:
-                self.fetch(eid, to_drive)
+                self.fetch(eid, to_drive, keep)
             except RuntimeError as ex:
                 refused[eid] = str(ex)
         return self.state() | {"refused": refused}
 
-    def fetch(self, eid: str, to_drive: str | None = None) -> dict:
+    def fetch(self, eid: str, to_drive: str | None = None, keep: bool = False, check_path: str | None = None) -> dict:
         """Queue a download + check into Downloads/DiskWorks, or with `to_drive` (a mounted
         Ventoy data partition, already checked by the caller) straight onto the stick."""
         e = self.entry(eid)
+        if e.get("manual") and not check_path:
+            raise RuntimeError(f"{e['name']} is downloaded from the publisher's page; then use Check a downloaded ISO.")
         if to_drive and "ventoy" not in e["use"]:
             raise RuntimeError(f"{e['name']} does not boot from a Ventoy drive; write it to a drive by itself instead.")
         key = eid + ("@drive" if to_drive else "")
@@ -391,13 +574,14 @@ class Catalog:
         if rel.get("error"):
             raise RuntimeError(rel["error"])
         old = on_stick(to_drive).get(eid) if to_drive else None
-        if old and up_to_date(old, rel):
+        if old and up_to_date(old, rel) and not check_path:
             raise RuntimeError(f"{e['name']} {rel['version']} is already on the drive.")
         with self.lock:
             self.jobs[key] = {"id": eid, "name": e["name"], "version": rel["version"], "file": rel["name"], "phase": "queued",
                               "done": 0, "size": None, "error": None, "path": None, "drive": to_drive, "queued": time.time(),
                               "_e": e, "_rel": rel, "_cancel": threading.Event(),
-                              "replaces": (old or {}).get("rel"), "oldVersion": (old or {}).get("version")}
+                              "replaces": None if keep else (old or {}).get("rel"), "oldVersion": (old or {}).get("version"), "keep": keep,
+                              "check": check_path}
             if key in self.order:
                 self.order.remove(key)
             self.order.append(key)
@@ -445,7 +629,91 @@ class Catalog:
         finally:
             self._schedule()
 
+    def _check(self, job: dict) -> None:
+        """A file the user downloaded from the publisher's page: hash it, find the hash in the
+        table the page publishes, then (for a Ventoy drive) copy it there like a download."""
+        e, rel, drive, cancel, src = job["_e"], job["_rel"], job["drive"], job["_cancel"], job["check"]
+        tmp = None
+        try:
+            table = page_hashes(_text(rel["page"]))
+            if not table:
+                raise RuntimeError(f"{rel['page']} lists no SHA-256 values; DiskWorks cannot check the file.")
+            size = os.path.getsize(src)
+            job.update({"phase": "hash", "size": size, "done": 0, "algo": "sha256", "sumSource": rel["page"]})
+            h = hashlib.sha256()
+            with open(src, "rb") as f:
+                while True:
+                    if cancel.is_set():
+                        raise RuntimeError("Cancelled.")
+                    b = f.read(8 << 20)
+                    if not b:
+                        break
+                    h.update(b)
+                    job["done"] += len(b)
+            digest = h.hexdigest()
+            label = table.get(digest)
+            if not label:
+                raise RuntimeError(f"{os.path.basename(src)} does not match any SHA-256 that {e['name']}'s page lists "
+                                   f"({len(table)} values for version {rel.get('version') or '?'}). It may be an older release, another edition, or damaged.")
+            job["matched"] = label
+            path = src
+            if drive:
+                name = os.path.basename(src)
+                dest = os.path.join(drive, name)
+                old = os.path.realpath(os.path.join(drive, job["replaces"])) if job.get("replaces") else None
+                if os.path.exists(dest) and os.path.realpath(dest) != old:
+                    raise RuntimeError(f"{name} is already on the drive.")
+                if size > shutil.disk_usage(drive).free:
+                    raise RuntimeError(f"Not enough room on the drive: {name} needs {size / 2**30:.2f} GiB, {shutil.disk_usage(drive).free / 2**30:.2f} GiB is free.")
+                tmp = os.path.join(drive, "." + name + ".dwpart")
+                job.update({"phase": "download", "done": 0})
+                h2 = hashlib.sha256()
+                with open(src, "rb") as fi, open(tmp, "wb") as fo:
+                    while True:
+                        if cancel.is_set():
+                            raise RuntimeError("Cancelled.")
+                        b = fi.read(8 << 20)
+                        if not b:
+                            break
+                        fo.write(b)
+                        h2.update(b)
+                        job["done"] += len(b)
+                    job["phase"] = "flush"
+                    fo.flush()
+                    os.fsync(fo.fileno())
+                if h2.hexdigest() != digest:
+                    raise RuntimeError("The file changed while it was being copied; try again.")
+                os.replace(tmp, dest)
+                tmp = None
+                if old and os.path.realpath(dest) != old and os.path.isfile(old):
+                    os.remove(old)
+                rec = read_stick_record(drive)
+                rec[e["id"]] = {"file": name, "rel": name, "version": rel.get("version"), "algo": "sha256", "digest": digest,
+                                "source": rel["page"], "matched": label, "fetched": time.time()}
+                write_stick_record(drive, rec)
+                path = dest
+            else:
+                with self.index_lock:
+                    idx = self.index()
+                    idx[e["id"]] = {"path": src, "version": rel.get("version"), "algo": "sha256", "digest": digest, "source": rel["page"],
+                                    "sumSource": rel["page"], "matched": label, "fetched": time.time()}
+                    with open(self.index_file, "w", encoding="utf-8") as f:
+                        json.dump(idx, f, indent=1)
+            job.update({"phase": "done", "path": path})
+            self.app.info(f"{os.path.basename(src)} matches {e['name']} ({label}) on {rel['page']}")
+        except Exception as ex:
+            job.update({"phase": "error", "error": str(ex)})
+            self.app.info(f"{e['name']} check failed: {ex}")
+        finally:
+            if tmp:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+
     def _fetch(self, job: dict) -> None:
+        if job.get("check"):
+            return self._check(job)
         e, rel, drive, cancel = job["_e"], job["_rel"], job["drive"], job["_cancel"]
         # a plain ISO goes straight onto the stick; a zip is fetched locally and only the
         # checked image inside it is unpacked onto the stick
@@ -495,6 +763,11 @@ class Catalog:
             if drive:
                 if old and os.path.realpath(path) != old and os.path.isfile(old):
                     os.remove(old)                     # the new version is checked and in place
+                if e.get("memdisk"):
+                    note = ventoy_memdisk(drive, add=os.path.relpath(path, drive),
+                                          remove=os.path.relpath(old, drive) if old and not job.get("keep") else None)
+                    if note:
+                        job["note"] = "Ventoy may need memdisk mode for it (F1 in its menu): " + note
                 rec = read_stick_record(drive)
                 rec[e["id"]] = {"file": os.path.basename(path), "rel": os.path.relpath(path, drive).replace(os.sep, "/"),
                                 "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "fetched": time.time()}
@@ -508,7 +781,7 @@ class Catalog:
                 idx[e["id"]] = {"path": path, "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
                 with open(self.index_file, "w", encoding="utf-8") as f:
                     json.dump(idx, f, indent=1)
-            if prev:
+            if prev and not job.get("keep"):
                 self._drop_old(prev, keep={path, dest})
             job.update({"phase": "done", "path": path})
             self.app.info(f"{e['name']} {rel['version']} downloaded and checked ({algo.upper()} from {src})")
@@ -542,7 +815,13 @@ class Catalog:
             if not ms:
                 raise RuntimeError(f"{os.path.basename(zpath)} does not contain the expected image.")
             m = max(ms, key=lambda x: x.file_size)
-            out = os.path.join(d, os.path.basename(m.filename))
+            # name it after the zip when the zip says what it is (mt86plus_9.00_x86_64.iso.zip ->
+            # mt86plus_9.00_x86_64.iso, not the bare memtest.iso inside): the version stays visible
+            # in Ventoy's menu and for updates
+            zname = os.path.basename(zpath)[:-4]
+            inner = os.path.basename(m.filename)
+            name = zname if os.path.splitext(zname)[1].lower() == os.path.splitext(inner)[1].lower() else inner
+            out = os.path.join(d, name)
             if sync and os.path.exists(out) and os.path.realpath(out) != replaces:
                 raise RuntimeError(f"{os.path.basename(out)} is already on the drive.")
             part = os.path.join(d, "." + os.path.basename(out) + ".dwpart")
@@ -582,7 +861,15 @@ class Catalog:
         if path == "/api/catalog/fetch":
             drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
             ids = body.get("ids") if isinstance(body.get("ids"), list) else [body.get("id")]
-            h._json(self.fetch_many([str(x) for x in ids if x], drive))
+            h._json(self.fetch_many([str(x) for x in ids if x], drive, bool(body.get("keep"))))
+            return True
+        if path == "/api/catalog/check":
+            drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
+            src = str(body.get("path") or "")
+            if not os.path.isfile(src):
+                raise RuntimeError("Pick the ISO you downloaded.")
+            self.fetch(str(body.get("id") or ""), drive, bool(body.get("keep")), check_path=src)
+            h._json(self.state())
             return True
         if path == "/api/catalog/cancel":
             self.cancel(str(body["key"]) if body.get("key") else None)

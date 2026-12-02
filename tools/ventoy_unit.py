@@ -143,7 +143,24 @@ check(c.parse_sums_sections("# comment\n2206b05c1c7a8ec7a7a4356dd5f811e19c8081d7
 check(c.parse_sums("SHA256 (FD14-LiteUSB.zip) = " + "ab" * 32, "FD14-LiteUSB.zip") == ("sha256", "ab" * 32), "BSD style 'SHA256 (file) = hex'")
 check(c.parse_sums_sections("ab" * 32 + "  other.iso\n", "wanted.iso") is None, "no line for the file -> none (the download is refused)")
 check(max(["1.8.1-3", "1.8.1-6", "1.8.0-9"], key=c.vkey) == "1.8.1-6" and max(["2.06s4", "2.06s10"], key=c.vkey) == "2.06s10", "version order")
-check(all(set(e["use"]) <= {"ventoy", "write"} and e["sums"] for e in c.CATALOG), "every catalogue entry has a checksum source")
+check(all(set(e["use"]) <= {"ventoy", "write"} and (e["sums"] or e.get("pick") or e["find"]["kind"] in ("json", "page")) for e in c.CATALOG),
+      "every catalogue entry has a checksum source (files, the publisher's list, Fedora's JSON, Microsoft's page)")
+check(len({e["id"] for e in c.CATALOG}) == len(c.CATALOG), "catalogue ids are unique")
+mt = next(e for e in c.CATALOG if e["id"] == "memtest86plus")
+check(re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.iso.zip") and not re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_x86_64.grub.iso.zip")
+      and not re.fullmatch(mt["pick"]["re"], "mt86plus_9.00_arm64.iso.zip"), "Memtest86+ 9.00: the x86-64 ISO zip, not the grub / ARM ones")
+check(c.page_hashes("<tr><td>English 64-bit</td><td>" + "AB" * 32 + "</td></tr>") == {"ab" * 32: "English 64-bit"}, "Microsoft's hash table read")
+import json as _json
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(os.path.join(d, "ventoy"))
+    open(os.path.join(d, "ventoy", "ventoy.json"), "w").write('{"theme": {"x": 1}}')
+    c.ventoy_memdisk(d, add="mt86plus_9.00_x86_64.iso")
+    cfg = _json.load(open(os.path.join(d, "ventoy", "ventoy.json")))
+    check(cfg == {"theme": {"x": 1}, "auto_memdisk": ["/mt86plus_9.00_x86_64.iso"]}, f"auto_memdisk merged into ventoy.json: {cfg}")
+    c.ventoy_memdisk(d, remove="mt86plus_9.00_x86_64.iso")
+    check(_json.load(open(os.path.join(d, "ventoy", "ventoy.json"))) == {"theme": {"x": 1}, "auto_memdisk": []}, "and taken out again")
+    open(os.path.join(d, "ventoy", "ventoy.json"), "w").write("{broken")
+    check(c.ventoy_memdisk(d, add="a.iso") and open(os.path.join(d, "ventoy", "ventoy.json")).read() == "{broken", "a broken ventoy.json is left alone")
 
 print("utilities on a stick (updates)")
 with tempfile.TemporaryDirectory() as d:
