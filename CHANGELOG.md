@@ -4,6 +4,14 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.15 - 2026-12-02
+
+- **Multiboot USB: Ventoy's options fold away when the stick is up to date.** With the newest
+  Ventoy already on the stick, the panel shows one line — *✓ Ventoy 1.1.12 is on … and up to
+  date* — and *Update all ISOs*; the release details, *Reinstall boot files* and *Start over*
+  are behind **Ventoy options ▸** (and *Hide Ventoy options* folds them again). A stick
+  without Ventoy, or with an older one, still shows everything.
+
 ## 0.5.14 - 2026-12-02
 
 - **Downloads list: the size of each download** is shown beside its button, with the version

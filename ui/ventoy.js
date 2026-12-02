@@ -190,8 +190,16 @@ async function vtUpdate(t, ids) {
   VT.updTimer = setInterval(tick, 1000); tick();
 }
 
-function vtReleaseCard() {
+/* the selected stick already has the newest Ventoy: the Ventoy options fold away (Ventoy options ▸) */
+function vtUpToDate(t) {
+  const pr = t && VT.probe[vtKey(t)], newest = vtLatest() || vtReady(), dl = VT.status?.download || {};
+  return !!(pr?.ventoy && pr.version && newest && vtCmp(pr.version, newest) >= 0 && !['downloading', 'unpacking', 'error'].includes(dl.phase) && !IM.running);
+}
+const vtFolded = t => vtUpToDate(t) && !VT.showOpts;
+
+function vtReleaseCard(t) {
   const st = VT.status || {}, latest = vtLatest(), ready = vtReady(), dl = st.download || {};
+  if (vtFolded(t)) return `<h3 class="sub" style="margin-top:0">Ventoy</h3>`;
   let h = `<h3 class="sub" style="margin-top:0">Ventoy</h3><div class="kv">`;
   h += `<div class="k">Latest release</div><div class="v">${latest ? `<b>${esc(latest)}</b>${st.latest?.published ? ' · ' + esc(String(st.latest.published).slice(0, 10)) : ''}` : (st.latest?.error ? `<span class="soft">${esc(st.latest.error)}</span>` : '<span class="soft">checking…</span>')}
     · <a href="#" id="vtRecheck">check again</a></div>`;
@@ -219,6 +227,13 @@ function vtDriveCard(t) {
   if (!pr || VT.probing === vtKey(t)) return `<div class="hint" style="margin-top:12px">Reading ${esc(t.name)}…</div>`;
   if (pr.error) return `<div class="error" style="margin-top:12px">${esc(pr.error)}</div>`;
   const blocked = t.system ? 'This disk holds the running operating system.' : (t.logicalSector && t.logicalSector !== 512 ? `Ventoy needs 512-byte sectors; this drive uses ${t.logicalSector}.` : '');
+  if (pr.ventoy && vtFolded(t)) {
+    h += `<div class="note vt-ok" style="margin-top:12px"><span class="good-text">✓</span> <b>Ventoy ${esc(pr.version)}</b> is on ${esc(t.name)} and up to date
+      <span class="soft">· ${esc((pr.style || '').toUpperCase())} · Secure Boot ${pr.secureBoot ? 'on' : pr.secureBoot === false ? 'off' : '?'} · ${esc(fsName(pr.dataFs) || pr.dataFs || '?')} ${fmtBytes((pr.dataSectors || 0) * 512)}</span>
+      <a href="#" id="vtShowOpts" class="vt-opts">Ventoy options ▸</a></div>`;
+    h += vtUpdAllRow(t);
+    return h;
+  }
   if (pr.ventoy) {
     const newer = ver && pr.version && vtCmp(ver, pr.version) > 0;
     h += `<div class="note" style="margin-top:12px"><b>Ventoy ${esc(pr.version || '(version unknown)')}</b> is on ${esc(t.name)} · ${esc((pr.style || '').toUpperCase())} · Secure Boot support ${pr.secureBoot ? 'on' : pr.secureBoot === false ? 'off' : 'unknown'} · data partition ${esc(fsName(pr.dataFs) || pr.dataFs || '?')} ${fmtBytes((pr.dataSectors || 0) * 512)}</div>`;
@@ -226,6 +241,7 @@ function vtDriveCard(t) {
     h += `<button class="btn primary" id="vtUpdate" ${ver && !IM.running && !blocked ? '' : 'disabled'}>${newer ? `Update to Ventoy ${esc(ver)}` : `Reinstall Ventoy ${esc(ver || '')} boot files`}</button>`;
     h += `<span class="hint">${newer ? 'Your ISOs and files stay where they are.' : 'Already up to date; this only rewrites the boot files. Your ISOs stay.'}</span></div>`;
     h += vtUpdAllRow(t);
+    if (vtUpToDate(t)) h += `<div style="margin-top:6px"><a href="#" id="vtHideOpts" class="vt-opts">Hide Ventoy options ▴</a></div>`;
     h += `<details style="margin-top:10px"><summary class="hint">Start over: erase the drive and install Ventoy fresh</summary>${vtInstallBlock(t, ver, blocked)}</details>`;
   } else {
     h += `<div class="hint" style="margin-top:12px">${esc(t.name)} has no Ventoy on it.</div>`;
@@ -276,7 +292,7 @@ function vtIsoCard(t) {
 async function renderVentoy(body) {
   if (!VT.status) { body.innerHTML = '<p class="hint">Checking Ventoy…</p>'; await vtLoadStatus(); }
   const t = IM.targets.find(x => x.id === IM.disk) || null;
-  let html = vtReleaseCard();
+  let html = vtReleaseCard(t);
   html += `<h3 class="sub">Drive</h3>${targetRows()}`;
   html += `<div id="vtDrive">${vtDriveCard(t)}</div><div id="vtIsos">${vtIsoCard(t)}</div>`;
   html += `<div id="imgProgress" class="${IM.running || IM.result ? '' : 'hidden'}"><div class="progress"><div class="bar" id="imgBar"></div><span class="msg" id="imgMsg"></span></div><div id="imgNotes" class="hint"></div><div id="imgResult"></div><div class="row" style="margin-top:8px"><button class="btn" id="imgCancel" disabled>Cancel</button></div></div>`;
@@ -315,6 +331,8 @@ function wireVentoy(t) {
   });
   bind($('#vtUnlock'), 'click', async () => { const r = await unlockAndWait(); if (!r.ok) toast(r.message, 5000); renderImage(); });
   bind($('#vtInstall'), 'click', () => vtStart('install', t));
+  bind($('#vtShowOpts'), 'click', ev => { ev.preventDefault(); VT.showOpts = true; renderImage(); });
+  bind($('#vtHideOpts'), 'click', ev => { ev.preventDefault(); VT.showOpts = false; renderImage(); });
   bind($('#vtUpdate'), 'click', () => vtStart('update', t));
   bind($('#vtOpen'), 'click', async () => {
     const p = vtDataPart(t);
