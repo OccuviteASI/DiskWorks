@@ -96,6 +96,20 @@ CATALOG = [
      "use": ["ventoy", "write"]},
 ]
 
+# How each utility's file is recognised on a Ventoy stick it was copied to by hand (lower-case
+# file name; group v, or mver built from the groups, is the version when the name carries one).
+MATCH = {
+    "freedos-cd": {"match": r"^fd(?P<a>\d)(?P<b>\d+)live\.iso$", "mver": "{a}.{b}"},
+    "memtest86plus": {"match": r"^(mt86plus_(?P<v>[\d.]+)_\w+|memtest[\w.-]*)\.iso$"},
+    "gparted": {"match": r"^gparted-live-(?P<v>[\d.]+-\d+)-amd64\.iso$"},
+    "systemrescue": {"match": r"^systemrescue-(?P<v>[\d.]+)-amd64\.iso$"},
+    "rescuezilla": {"match": r"^rescuezilla-(?P<v>[\d.]+)-64bit\.\w+\.iso$"},
+    "shredos": {"match": r"^shredos-[\w.-]*_x86-64_v[\d.]+_\d{8}\.(img|iso)$"},
+    "netbootxyz": {"match": r"^netboot\.xyz\.iso$", "fixedname": True},   # same name in every release
+}
+for _e in CATALOG:
+    _e.update(MATCH.get(_e["id"], {}))
+
 
 def _get(url: str, timeout: float = 30):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*"})
@@ -224,6 +238,67 @@ def find_checksum(rel: dict) -> tuple[str, str, str]:
     raise RuntimeError("The publisher's checksum for " + rel["name"] + " could not be found, so DiskWorks will not use the download. Tried: " + "; ".join(tried))
 
 
+STICK_RECORD = os.path.join("ventoy", "diskworks.json")   # on the Ventoy data partition; Ventoy ignores it
+
+
+def read_stick_record(mount: str) -> dict:
+    try:
+        with open(os.path.join(mount, STICK_RECORD), encoding="utf-8") as f:
+            rec = json.load(f)
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_stick_record(mount: str, rec: dict) -> None:
+    path = os.path.join(mount, STICK_RECORD)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".dwpart", "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".dwpart", path)
+
+
+def on_stick(mount: str) -> dict:
+    """{id: {"file", "rel", "version", "by"}} for the catalogue utilities on a Ventoy data
+    partition: from DiskWorks' record of what it put there, else recognised by file name
+    (copied by hand; the version only when the name carries it)."""
+    root = os.path.realpath(mount)
+    out = {}
+    for eid, r in read_stick_record(mount).items():
+        p = os.path.join(root, r.get("rel") or r.get("file") or "")
+        if r.get("file") and os.path.isfile(p):
+            out[eid] = {"file": r["file"], "rel": r.get("rel") or r["file"], "version": r.get("version"), "by": "record"}
+    files = []
+    for cur, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("System Volume Information", "$RECYCLE.BIN")]
+        if os.path.relpath(cur, root).count(os.sep) >= 5:
+            dirs[:] = []
+        files += [(n, os.path.relpath(os.path.join(cur, n), root).replace(os.sep, "/")) for n in names if not n.startswith(".")]
+    for e in CATALOG:
+        if e["id"] in out or not e.get("match") or "ventoy" not in e["use"]:
+            continue
+        for n, rel in files:
+            m = re.match(e["match"], n.lower())
+            if m:
+                g = m.groupdict()
+                ver = e["mver"].format(**g) if e.get("mver") else g.get("v")
+                out[e["id"]] = {"file": n, "rel": rel, "version": ver, "by": "name"}
+                if e.get("fixedname") and not ver:
+                    out[e["id"]]["unknown"] = True     # the name says nothing about the version
+                break
+    return out
+
+
+def up_to_date(have: dict | None, rel: dict) -> bool:
+    if not have or have.get("unknown"):
+        return False
+    if have.get("version") and rel.get("version"):
+        return have["version"] == rel["version"]
+    return have.get("file", "").lower() == rel.get("name", "").lower()
+
+
 def downloads_dir() -> str:
     for name in ("Downloads", "Documents"):
         d = os.path.join(os.path.expanduser("~"), name)
@@ -233,14 +308,23 @@ def downloads_dir() -> str:
 
 
 class Catalog:
-    """Lookups and one download at a time, with progress for the UI (window process)."""
+    """Lookups and a download queue with per-item progress for the UI (window process).
+
+    Downloads to this computer run up to LOCAL_AT_ONCE at a time (different publishers'
+    servers, so together they finish sooner). Downloads onto a Ventoy drive run one at a
+    time, in the order asked: files written side by side on a USB stick come out
+    fragmented, Ventoy cannot boot some ISOs that are not in one piece, and the stick's
+    write speed is the limit anyway."""
+
+    LOCAL_AT_ONCE = 3
 
     def __init__(self, app):
         self.app = app
         self.found: dict[str, dict] = {}
-        self.state: dict = {"running": False}
-        self.cancel = threading.Event()
-        self.thread: threading.Thread | None = None
+        self.jobs: dict[str, dict] = {}         # key "<id>" or "<id>@drive" -> job (state shown to the UI)
+        self.order: list[str] = []              # keys in the order they were asked for
+        self.lock = threading.Lock()
+        self.index_lock = threading.Lock()
         self.index_file = os.path.join(app.sd, "catalog.json")
         self.drive_check = lambda m: (_ for _ in ()).throw(RuntimeError("No drive."))   # set by ImageJobs
 
@@ -252,10 +336,17 @@ class Catalog:
             idx = {}
         return {k: v for k, v in idx.items() if os.path.isfile(v.get("path", ""))}
 
-    def listing(self) -> dict:
+    def state(self) -> dict:
+        with self.lock:
+            jobs = [{k: v for k, v in self.jobs[key].items() if not k.startswith("_")} | {"key": key} for key in self.order if key in self.jobs]
+        return {"jobs": jobs, "running": any(j["phase"] not in ("done", "error") for j in jobs)}
+
+    def listing(self, drive: str | None = None) -> dict:
         idx = self.index()
-        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} | {"latest": self.found.get(e["id"]), "have": idx.get(e["id"])}
-                            for e in CATALOG], "state": self.state, "dir": downloads_dir()}
+        stick = on_stick(drive) if drive else {}
+        return {"entries": [{k: e[k] for k in ("id", "name", "blurb", "licence", "home", "use")} |
+                            {"latest": self.found.get(e["id"]), "have": idx.get(e["id"]), "onDrive": stick.get(e["id"])}
+                            for e in CATALOG], "state": self.state(), "dir": downloads_dir()}
 
     def entry(self, eid: str) -> dict:
         e = next((x for x in CATALOG if x["id"] == eid), None)
@@ -273,27 +364,89 @@ class Catalog:
             self.found[eid] = {"error": str(ex)}
         return self.found[eid]
 
+    def fetch_many(self, ids: list[str], to_drive: str | None = None) -> dict:
+        """Queue several downloads; the ones that cannot be queued say why (the rest still go)."""
+        refused = {}
+        for eid in ids:
+            try:
+                self.fetch(eid, to_drive)
+            except RuntimeError as ex:
+                refused[eid] = str(ex)
+        return self.state() | {"refused": refused}
+
     def fetch(self, eid: str, to_drive: str | None = None) -> dict:
-        """Download + check into Downloads/DiskWorks, or with `to_drive` (a mounted Ventoy data
-        partition, already checked by the caller) straight onto the stick."""
-        if self.thread and self.thread.is_alive():
-            raise RuntimeError("A download is already running.")
+        """Queue a download + check into Downloads/DiskWorks, or with `to_drive` (a mounted
+        Ventoy data partition, already checked by the caller) straight onto the stick."""
         e = self.entry(eid)
+        if to_drive and "ventoy" not in e["use"]:
+            raise RuntimeError(f"{e['name']} does not boot from a Ventoy drive; write it to a drive by itself instead.")
+        key = eid + ("@drive" if to_drive else "")
+        with self.lock:
+            old = self.jobs.get(key)
+            if old and old["phase"] not in ("done", "error"):
+                raise RuntimeError(f"{e['name']} is already being downloaded.")
         rel = self.found.get(eid)
         if not rel or rel.get("error"):
             rel = self.lookup(eid)
         if rel.get("error"):
             raise RuntimeError(rel["error"])
-        self.cancel.clear()
-        if to_drive and "ventoy" not in e["use"]:
-            raise RuntimeError(f"{e['name']} does not boot from a Ventoy drive; write it to a drive by itself instead.")
-        self.state = {"running": True, "id": eid, "name": e["name"], "version": rel["version"], "file": rel["name"], "phase": "checksum",
-                      "done": 0, "size": None, "error": None, "path": None, "drive": to_drive}
-        self.thread = threading.Thread(target=self._fetch, args=(e, rel, to_drive), daemon=True, name="catalog-fetch")
-        self.thread.start()
-        return self.state
+        old = on_stick(to_drive).get(eid) if to_drive else None
+        if old and up_to_date(old, rel):
+            raise RuntimeError(f"{e['name']} {rel['version']} is already on the drive.")
+        with self.lock:
+            self.jobs[key] = {"id": eid, "name": e["name"], "version": rel["version"], "file": rel["name"], "phase": "queued",
+                              "done": 0, "size": None, "error": None, "path": None, "drive": to_drive, "queued": time.time(),
+                              "_e": e, "_rel": rel, "_cancel": threading.Event(),
+                              "replaces": (old or {}).get("rel"), "oldVersion": (old or {}).get("version")}
+            if key in self.order:
+                self.order.remove(key)
+            self.order.append(key)
+        self._schedule()
+        return self.jobs[key]
 
-    def _fetch(self, e: dict, rel: dict, drive: str | None = None) -> None:
+    def cancel(self, key: str | None = None) -> None:
+        """Cancel one queued or running download (key), or all of them."""
+        with self.lock:
+            for k, job in self.jobs.items():
+                if key in (None, k) and job["phase"] not in ("done", "error"):
+                    job["_cancel"].set()
+                    if job["phase"] == "queued":
+                        job.update({"phase": "error", "error": "Cancelled."})
+
+    def clear_finished(self) -> None:
+        with self.lock:
+            for k in [k for k, j in self.jobs.items() if j["phase"] in ("done", "error")]:
+                self.jobs.pop(k, None)
+                self.order.remove(k)
+
+    def _schedule(self) -> None:
+        with self.lock:
+            active = [j for j in self.jobs.values() if j["phase"] not in ("queued", "done", "error")]
+            local = sum(1 for j in active if not j["drive"])
+            drive = sum(1 for j in active if j["drive"])
+            for key in self.order:
+                job = self.jobs[key]
+                if job["phase"] != "queued":
+                    continue
+                if job["drive"] and drive >= 1:
+                    continue
+                if not job["drive"] and local >= self.LOCAL_AT_ONCE:
+                    continue
+                job["phase"] = "checksum"
+                if job["drive"]:
+                    drive += 1
+                else:
+                    local += 1
+                threading.Thread(target=self._run, args=(job,), daemon=True, name=f"catalog-{key}").start()
+
+    def _run(self, job: dict) -> None:
+        try:
+            self._fetch(job)
+        finally:
+            self._schedule()
+
+    def _fetch(self, job: dict) -> None:
+        e, rel, drive, cancel = job["_e"], job["_rel"], job["drive"], job["_cancel"]
         # a plain ISO goes straight onto the stick; a zip is fetched locally and only the
         # checked image inside it is unpacked onto the stick
         direct = bool(drive) and not e.get("member")
@@ -301,30 +454,34 @@ class Catalog:
         tmp = None
         try:
             algo, want, src = find_checksum(rel)
-            self.state.update({"phase": "download", "algo": algo, "sumSource": src})
+            if cancel.is_set():
+                raise RuntimeError("Cancelled.")
+            job.update({"phase": "download", "algo": algo, "sumSource": src})
             os.makedirs(d, exist_ok=True)
             dest = os.path.join(d, rel["name"])
-            if direct and os.path.exists(dest):
+            old = os.path.realpath(os.path.join(drive, job["replaces"])) if drive and job.get("replaces") else None
+            if direct and os.path.exists(dest) and os.path.realpath(dest) != old:
                 raise RuntimeError(f"{rel['name']} is already on the drive.")
             # hidden and not .iso while it is written: Ventoy never lists a half-written file
             tmp = os.path.join(d, "." + rel["name"] + ".dwpart") if direct else dest + ".part"
             h = hashlib.new(algo)
             with _get(rel["url"], timeout=60) as r, open(tmp, "wb") as f:
-                self.state["size"] = int(r.headers.get("Content-Length") or 0) or None
-                if direct and self.state["size"] and self.state["size"] > shutil.disk_usage(d).free:
-                    raise RuntimeError(f"Not enough room on the drive: {rel['name']} needs {self.state['size'] / 2**30:.2f} GiB, "
+                job["size"] = int(r.headers.get("Content-Length") or 0) or None
+                # an update keeps the old copy until the new one is checked: both must fit
+                if direct and job["size"] and job["size"] > shutil.disk_usage(d).free:
+                    raise RuntimeError(f"Not enough room on the drive: {rel['name']} needs {job['size'] / 2**30:.2f} GiB, "
                                        f"{shutil.disk_usage(d).free / 2**30:.2f} GiB is free.")
                 while True:
-                    if self.cancel.is_set():
+                    if cancel.is_set():
                         raise RuntimeError("Cancelled.")
                     chunk = r.read(1 << 20)
                     if not chunk:
                         break
                     f.write(chunk)
                     h.update(chunk)
-                    self.state["done"] += len(chunk)
+                    job["done"] += len(chunk)
                 if direct:
-                    self.state["phase"] = "flush"
+                    job["phase"] = "flush"
                     f.flush()
                     os.fsync(f.fileno())
             if h.hexdigest() != want:
@@ -333,43 +490,66 @@ class Catalog:
             tmp = None
             path = dest
             if e.get("member"):
-                self.state["phase"] = "unpack"
-                path = self._unpack(dest, e["member"], drive or d, sync=bool(drive))
+                job["phase"] = "unpack"
+                path = self._unpack(dest, e["member"], drive or d, cancel, sync=bool(drive), replaces=old)
             if drive:
-                self.state.update({"phase": "done", "path": path})
+                if old and os.path.realpath(path) != old and os.path.isfile(old):
+                    os.remove(old)                     # the new version is checked and in place
+                rec = read_stick_record(drive)
+                rec[e["id"]] = {"file": os.path.basename(path), "rel": os.path.relpath(path, drive).replace(os.sep, "/"),
+                                "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "fetched": time.time()}
+                write_stick_record(drive, rec)
+                job.update({"phase": "done", "path": path})
                 self.app.info(f"{e['name']} {rel['version']} downloaded onto the Ventoy drive and checked ({algo.upper()} from {src})")
                 return
-            idx = self.index()
-            idx[e["id"]] = {"path": path, "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
-            with open(self.index_file, "w", encoding="utf-8") as f:
-                json.dump(idx, f, indent=1)
-            self.state.update({"phase": "done", "path": path})
+            with self.index_lock:
+                idx = self.index()
+                prev = idx.get(e["id"])
+                idx[e["id"]] = {"path": path, "version": rel["version"], "algo": algo, "digest": want, "source": rel["url"], "sumSource": src, "fetched": time.time()}
+                with open(self.index_file, "w", encoding="utf-8") as f:
+                    json.dump(idx, f, indent=1)
+            if prev:
+                self._drop_old(prev, keep={path, dest})
+            job.update({"phase": "done", "path": path})
             self.app.info(f"{e['name']} {rel['version']} downloaded and checked ({algo.upper()} from {src})")
         except Exception as ex:
-            self.state.update({"phase": "error", "error": str(ex)})
+            job.update({"phase": "error", "error": str(ex)})
             self.app.info(f"{e['name']} download failed: {ex}")
         finally:
-            self.state["running"] = False
             if tmp:
                 try:
                     os.remove(tmp)
                 except OSError:
                     pass
 
-    def _unpack(self, zpath: str, member_re: str, d: str, sync: bool = False) -> str:
+    def _drop_old(self, prev: dict, keep: set) -> None:
+        """After an update to this computer: remove the previous version DiskWorks downloaded
+        (its image and its zip), only inside Downloads/DiskWorks."""
+        base = os.path.realpath(downloads_dir())
+        for p in {prev.get("path"), os.path.join(base, os.path.basename(urllib.parse.urlparse(prev.get("source") or "").path))}:
+            if not p or os.path.realpath(p) in {os.path.realpath(k) for k in keep}:
+                continue
+            rp = os.path.realpath(p)
+            if os.path.dirname(rp) == base and os.path.isfile(rp):
+                try:
+                    os.remove(rp)
+                except OSError:
+                    pass
+
+    def _unpack(self, zpath: str, member_re: str, d: str, cancel: threading.Event, sync: bool = False, replaces: str | None = None) -> str:
         with zipfile.ZipFile(zpath) as z:
             ms = [m for m in z.infolist() if re.search(member_re, m.filename, flags=re.I) and not m.is_dir()]
             if not ms:
                 raise RuntimeError(f"{os.path.basename(zpath)} does not contain the expected image.")
             m = max(ms, key=lambda x: x.file_size)
             out = os.path.join(d, os.path.basename(m.filename))
-            if sync and os.path.exists(out):
+            if sync and os.path.exists(out) and os.path.realpath(out) != replaces:
                 raise RuntimeError(f"{os.path.basename(out)} is already on the drive.")
             part = os.path.join(d, "." + os.path.basename(out) + ".dwpart")
             try:
                 with z.open(m) as src, open(part, "wb") as dst:     # zip's own CRC is checked at the end
                     while True:
-                        if self.cancel.is_set():
+                        if cancel.is_set():
                             raise RuntimeError("Cancelled.")
                         b = src.read(1 << 20)
                         if not b:
@@ -387,10 +567,11 @@ class Catalog:
     # -- routes ---------------------------------------------------------------
     def handle_get(self, h, path: str, q: dict) -> bool:
         if path == "/api/catalog":
-            h._json(self.listing())
+            drive = (q.get("drive") or [""])[0]
+            h._json(self.listing(self.drive_check(drive) if drive else None))
             return True
         if path == "/api/catalog/state":
-            h._json(self.state)
+            h._json(self.state())
             return True
         return False
 
@@ -400,10 +581,15 @@ class Catalog:
             return True
         if path == "/api/catalog/fetch":
             drive = self.drive_check(str(body["drive"])) if body.get("drive") else None
-            h._json(self.fetch(str(body.get("id") or ""), drive))
+            ids = body.get("ids") if isinstance(body.get("ids"), list) else [body.get("id")]
+            h._json(self.fetch_many([str(x) for x in ids if x], drive))
             return True
         if path == "/api/catalog/cancel":
-            self.cancel.set()
-            h._json({"ok": True})
+            self.cancel(str(body["key"]) if body.get("key") else None)
+            h._json(self.state())
+            return True
+        if path == "/api/catalog/clear":
+            self.clear_finished()
+            h._json(self.state())
             return True
         return False

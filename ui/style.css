@@ -385,3 +385,7 @@ details.card.sub .tablewrap { margin-top: 10px; max-height: 420px; }
 .cat-main { flex: 1; min-width: 0; }
 .cat-act { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 50%; }
 .warn-text { color: var(--warn); }
+.cat-chk { align-self: flex-start; padding-top: 2px; }
+.cat-chk input:disabled { opacity: .35; }
+.cat-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 10px; border-bottom: 1px solid var(--line); position: sticky; top: -14px; background: var(--card); z-index: 1; }
+.good-text { color: var(--good); }

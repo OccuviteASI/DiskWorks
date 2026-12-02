@@ -543,6 +543,10 @@ publisher's download and checksum files, the newest version is looked up when th
 opens, and a download without a publisher checksum is refused. The file lands in
 `Downloads/DiskWorks` (`catalog.json` in the state dir remembers what was fetched) and is then
 written with the normal imaging path or copied onto a Ventoy drive.
+Downloads are a queue (0.5.2): up to three at a time to this computer, one at a time onto a
+Ventoy drive (no fragmentation). Updates: the record `ventoy/diskworks.json` on the stick (id →
+file, version, digest) or the entry's file-name pattern says what is there; the new version is
+checked before the old file is removed, on the stick and in `Downloads/DiskWorks`.
 
 ## 10. Bundled assets and build pipeline
 

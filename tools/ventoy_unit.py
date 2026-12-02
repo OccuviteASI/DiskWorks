@@ -7,6 +7,7 @@ import os
 import struct
 import sys
 import uuid
+import re
 import zlib
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -143,6 +144,24 @@ check(c.parse_sums("SHA256 (FD14-LiteUSB.zip) = " + "ab" * 32, "FD14-LiteUSB.zip
 check(c.parse_sums_sections("ab" * 32 + "  other.iso\n", "wanted.iso") is None, "no line for the file -> none (the download is refused)")
 check(max(["1.8.1-3", "1.8.1-6", "1.8.0-9"], key=c.vkey) == "1.8.1-6" and max(["2.06s4", "2.06s10"], key=c.vkey) == "2.06s10", "version order")
 check(all(set(e["use"]) <= {"ventoy", "write"} and e["sums"] for e in c.CATALOG), "every catalogue entry has a checksum source")
+
+print("utilities on a stick (updates)")
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(os.path.join(d, "tools"))
+    for n in ("tools/gparted-live-1.8.1-3-amd64.iso", "FD14LIVE.ISO", "netboot.xyz.iso", "systemrescue-13.03-amd64.iso"):
+        open(os.path.join(d, n), "wb").close()
+    c.write_stick_record(d, {"systemrescue": {"file": "systemrescue-13.03-amd64.iso", "version": "13.03"},
+                             "rescuezilla": {"file": "gone.iso", "version": "2.6.2"}})
+    st = c.on_stick(d)
+    check(st["gparted"] == {"file": "gparted-live-1.8.1-3-amd64.iso", "rel": "tools/gparted-live-1.8.1-3-amd64.iso", "version": "1.8.1-3", "by": "name"}, f"recognised by name in a folder: {st.get('gparted')}")
+    check(st["freedos-cd"]["version"] == "1.4" and st["netbootxyz"]["version"] is None, "FreeDOS version from FD14LIVE.ISO; netboot.xyz has none in its name")
+    check(st["systemrescue"]["by"] == "record" and "rescuezilla" not in st, "the stick's record wins; a recorded file that is gone is not listed")
+    check(not any("diskworks.json" in f["rel"] for f in v.list_isos(d)["files"]), "Ventoy's list does not show DiskWorks' record")
+    check(c.up_to_date(st["systemrescue"], {"version": "13.03", "name": "x"}) and not c.up_to_date(st["gparted"], {"version": "1.8.1-6", "name": "x"}), "versions compared")
+    check(not c.up_to_date(None, {"version": "1"}), "nothing there -> not up to date")
+    check(st["netbootxyz"].get("unknown") and not c.up_to_date(st["netbootxyz"], {"version": "3.0.3", "name": "netboot.xyz.iso"}), "netboot.xyz copied by hand: version unknown -> offered as a replacement")
+    check(c.up_to_date({"file": "a.img", "version": None}, {"version": None, "name": "A.IMG"}), "no versions: same file name counts as current")
+check(all(re.match(e["match"], "x") is None for e in c.CATALOG if e.get("match")), "patterns do not match stray names")
 
 print()
 if FAILS:

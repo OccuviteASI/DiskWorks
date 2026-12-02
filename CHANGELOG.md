@@ -4,6 +4,25 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.2 - 2026-12-02
+
+- **Several utilities at once.** The utilities list has a tick box on every row and
+  **Download selected**, **Download all** and **Update all**. Each row shows its own progress
+  and Cancel, and *Cancel all* stops the lot. Downloads to this computer run three at a time;
+  downloads onto a Ventoy stick run one after another, so each ISO stays in one piece on
+  the stick (Ventoy cannot boot some ISOs that are split up) — the stick's write speed is the
+  limit either way.
+- **Updates for utilities you already have.** Each row says which version you have and
+  whether a newer one is out.
+  - On this computer: *Update to …* downloads and checks the new version, then removes the
+    old one from `Downloads/DiskWorks`.
+  - On a Ventoy stick: *Update to … on the drive*. The new version is written and checked
+    first; only then is the old file removed, so a failed or cancelled update leaves the old
+    one working. DiskWorks keeps a small record of what it put on the stick
+    (`ventoy/diskworks.json`, ignored by Ventoy) and also recognises utilities you copied
+    there yourself by their file names.
+- On a Ventoy stick the button is now **Utilities…** (download and update).
+
 ## 0.5.1 - 2026-12-02
 
 - **New: download utilities straight onto a Ventoy stick.** *Download a utility…* on a
