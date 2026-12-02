@@ -144,9 +144,18 @@ function vtWhat(f) {
   if (st.vendor) return h + ' · <span class="soft">made with the vendor\'s app</span>';
   if (st.error) return h + ` · <span class="soft">newest unknown</span>`;
   if (st.current) return h + ' · <span class="good-text">✓ newest</span>';
+  const newest = (VT.isos?.files || []).find(x => x !== f && vtFileState(x).current && vtFileState(x).it?.id === it.id);
+  if (newest) return h + ` · <span class="warn-text">older copy</span> <span class="soft">— the newest (${esc(st.lt.version)}) is also on the drive${it.keep ? '; kept, because Keep is on' : ''}</span>`;
   if (st.manual) return h + ` · <span class="warn-text">newer: ${esc(st.lt.version)}</span> <span class="soft">(download it from Microsoft's page, then Downloads… → Check a downloaded ISO)</span>`;
   return h + ` · <span class="warn-text">${it.unknown ? 'newest' : 'newer'}: ${esc(st.lt.version)}</span>`;
 }
+/* older copies of a product whose newest release is also on the drive (not switched to Keep) */
+function vtOlderCopies() {
+  const files = VT.isos?.files || [], cur = {};
+  for (const f of files) { const st = vtFileState(f); if (st.known && st.current) cur[st.it.id] = st.lt.version; }
+  return files.filter(f => { const st = vtFileState(f); return st.known && st.lt && !st.current && cur[st.it.id] && !st.it.keep; });
+}
+
 /* the files whose product has a newer release DiskWorks can fetch (one per product) */
 function vtUpdatable() {
   const files = VT.isos?.files || [];
@@ -237,7 +246,7 @@ function vtIsoCard(t) {
   if (!L) return h + `<p class="hint">Reading ${esc(p.mount)}…</p>`;
   if (L.error) return h + `<div class="error">${esc(L.error)}</div>`;
   const c = VT.copy || {};
-  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}<button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button><button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button></div>`;
+  h += `<div class="row wrap"><button class="btn primary" id="vtAdd" ${c.running ? 'disabled' : ''}>Add ISO…</button>${(() => { const n = Object.keys(vtUpdatable()).length; return n ? `<button class="btn" id="vtUpdAll" title="Download the newest release of every ISO on the drive that has one, from its publisher">Update all (${n})</button>` : ''; })()}<button class="btn" id="vtUtil" ${c.running ? 'disabled' : ''} title="Download or update utilities and operating systems straight onto this drive">Downloads…</button><button class="btn" id="vtRefreshIsos">Refresh</button>${(() => { const n = vtOlderCopies().length; return n ? `<button class="btn" id="vtDelOld" title="Delete the older copies of ISOs whose newest release is also on the drive (files switched to Keep stay)">Remove older copies (${n})</button>` : ''; })()}<button class="btn danger" id="vtDelSel" ${VT.selFiles.size && !c.running ? '' : 'disabled'} title="Delete the ticked files from the drive">Delete selected${VT.selFiles.size ? ` (${VT.selFiles.size})` : ''}</button></div>`;
   if (c.running || c.error || c.sha256) {
     const pct = c.size ? Math.round(100 * c.done / c.size) : 0;
     h += `<div class="progress" style="margin-top:8px"><div class="bar" style="width:${c.running ? pct : 100}%"></div><span class="msg">${c.running ? `Copying ${esc(c.name)} · ${fmtBytes(c.done)} of ${fmtBytes(c.size)} · ${pct} %${c.phase === 'flush' ? ' · flushing to the drive' : ''}` : c.error ? 'Copy stopped' : `Copied ${esc(c.name)}`}</span></div>`;
@@ -319,6 +328,16 @@ function wireVentoy(t) {
   }));
   $$('[data-vtsel]').forEach(c => bind(c, 'change', () => { c.checked ? VT.selFiles.add(c.dataset.vtsel) : VT.selFiles.delete(c.dataset.vtsel); vtPaintIsos(t); }));
   bind($('#vtSelAll'), 'change', ev => { VT.selFiles = new Set(ev.target.checked ? (VT.isos?.files || []).map(f => f.rel) : []); vtPaintIsos(t); });
+  bind($('#vtDelOld'), 'click', async () => {
+    const files = vtOlderCopies().map(f => f.rel);
+    if (!files.length) return;
+    if (!confirm(`Delete ${files.length === 1 ? 'this older copy' : `these ${files.length} older copies`} from the Ventoy drive? The newest release of each stays.\n\n${files.join('\n')}`)) return;
+    const r = await api('/api/ventoy/isos/remove', { mount: vtDataPart(t).mount, rels: files });
+    if (r.error) { toast(r.error, 6000); return; }
+    const failed = Object.entries(r.failed || {});
+    if (failed.length) toast(`Not deleted: ${failed.map(([f, m]) => `${f} (${m})`).join('; ')}`, 7000);
+    await vtLoadIsos(t); vtPaintIsos(t);
+  });
   bind($('#vtDelSel'), 'click', async () => {
     const files = [...VT.selFiles];
     if (!files.length) return;

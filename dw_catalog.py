@@ -812,16 +812,19 @@ class Catalog:
         if rel.get("error"):
             raise RuntimeError(rel["error"])
         old = on_stick(to_drive).get(eid) if to_drive else None
-        # the file being updated is kept when the user marked it Keep (on the stick), or the copy
-        # on this computer when its entry is marked Keep
-        keep = bool(old and old.get("keep")) if to_drive else bool((self.index().get(eid) or {}).get("keep"))
+        # an update replaces every copy of the product on the stick that is not switched to Keep
+        # (not only the newest one: an older one beside it would stay behind and still show
+        # "newer"); on this computer, the copy is kept when its entry is marked Keep
+        copies = [it for it in identify_files(to_drive) if it["id"] == eid] if to_drive else []
+        replaces = [it["rel"] for it in copies if not it.get("keep")]
+        keep = (not replaces) if to_drive else bool((self.index().get(eid) or {}).get("keep"))
         if old and up_to_date(old, rel) and not check_path:
             raise RuntimeError(f"{e['name']} {rel['version']} is already on the drive.")
         with self.lock:
             self.jobs[key] = {"id": eid, "name": e["name"], "version": rel["version"], "file": rel["name"], "phase": "queued",
                               "done": 0, "size": None, "error": None, "path": None, "drive": to_drive, "queued": time.time(),
                               "_e": e, "_rel": rel, "_cancel": threading.Event(),
-                              "replaces": None if keep else (old or {}).get("rel"), "oldVersion": (old or {}).get("version"), "keep": keep,
+                              "replaces": replaces, "oldVersion": (old or {}).get("version"), "keep": keep,
                               "check": check_path}
             if key in self.order:
                 self.order.remove(key)
@@ -901,8 +904,8 @@ class Catalog:
             if drive:
                 name = os.path.basename(src)
                 dest = os.path.join(drive, name)
-                old = os.path.realpath(os.path.join(drive, job["replaces"])) if job.get("replaces") else None
-                if os.path.exists(dest) and os.path.realpath(dest) != old:
+                olds = [os.path.realpath(os.path.join(drive, r)) for r in job.get("replaces") or []]
+                if os.path.exists(dest) and os.path.realpath(dest) not in olds:
                     raise RuntimeError(f"{name} is already on the drive.")
                 if size > shutil.disk_usage(drive).free:
                     raise RuntimeError(f"Not enough room on the drive: {name} needs {size / 2**30:.2f} GiB, {shutil.disk_usage(drive).free / 2**30:.2f} GiB is free.")
@@ -926,8 +929,7 @@ class Catalog:
                     raise RuntimeError("The file changed while it was being copied; try again.")
                 os.replace(tmp, dest)
                 tmp = None
-                if old and os.path.realpath(dest) != old and os.path.isfile(old):
-                    os.remove(old)
+                self._drop_replaced(drive, olds, dest, e)
                 rec = read_stick_record(drive)
                 rec[e["id"]] = {"file": name, "rel": name, "version": rel.get("version"), "algo": "sha256", "digest": digest,
                                 "source": rel["page"], "matched": label, "fetched": time.time()}
@@ -968,8 +970,8 @@ class Catalog:
             job.update({"phase": "download", "algo": algo, "sumSource": src})
             os.makedirs(d, exist_ok=True)
             dest = os.path.join(d, rel["name"])
-            old = os.path.realpath(os.path.join(drive, job["replaces"])) if drive and job.get("replaces") else None
-            if direct and os.path.exists(dest) and os.path.realpath(dest) != old:
+            olds = [os.path.realpath(os.path.join(drive, r)) for r in job.get("replaces") or []] if drive else []
+            if direct and os.path.exists(dest) and os.path.realpath(dest) not in olds:
                 raise RuntimeError(f"{rel['name']} is already on the drive.")
             # hidden and not .iso while it is written: Ventoy never lists a half-written file
             tmp = os.path.join(d, "." + rel["name"] + ".dwpart") if direct else dest + ".part"
@@ -1000,13 +1002,11 @@ class Catalog:
             path = dest
             if e.get("member"):
                 job["phase"] = "unpack"
-                path = self._unpack(dest, e["member"], drive or d, cancel, sync=bool(drive), replaces=old)
+                path = self._unpack(dest, e["member"], drive or d, cancel, sync=bool(drive), replaces=olds)
             if drive:
-                if old and os.path.realpath(path) != old and os.path.isfile(old):
-                    os.remove(old)                     # the new version is checked and in place
+                self._drop_replaced(drive, olds, path, e)       # the new version is checked and in place
                 if e.get("memdisk"):
-                    note = ventoy_memdisk(drive, add=os.path.relpath(path, drive),
-                                          remove=os.path.relpath(old, drive) if old and not job.get("keep") else None)
+                    note = ventoy_memdisk(drive, add=os.path.relpath(path, drive))
                     if note:
                         job["note"] = "Ventoy may need memdisk mode for it (F1 in its menu): " + note
                 rec = read_stick_record(drive)
@@ -1050,7 +1050,17 @@ class Catalog:
                 except OSError:
                     pass
 
-    def _unpack(self, zpath: str, member_re: str, d: str, cancel: threading.Event, sync: bool = False, replaces: str | None = None) -> str:
+    def _drop_replaced(self, drive: str, olds: list, new_path: str, e: dict) -> None:
+        """After an update onto a stick: remove the copies it replaces (not the new file), and
+        their auto_memdisk entries."""
+        new = os.path.realpath(new_path)
+        for o in olds:
+            if o != new and os.path.isfile(o):
+                os.remove(o)
+                if e.get("memdisk"):
+                    ventoy_memdisk(drive, remove=os.path.relpath(o, os.path.realpath(drive)))
+
+    def _unpack(self, zpath: str, member_re: str, d: str, cancel: threading.Event, sync: bool = False, replaces: list | None = None) -> str:
         with zipfile.ZipFile(zpath) as z:
             ms = [m for m in z.infolist() if re.search(member_re, m.filename, flags=re.I) and not m.is_dir()]
             if not ms:
@@ -1063,7 +1073,7 @@ class Catalog:
             inner = os.path.basename(m.filename)
             name = zname if os.path.splitext(zname)[1].lower() == os.path.splitext(inner)[1].lower() else inner
             out = os.path.join(d, name)
-            if sync and os.path.exists(out) and os.path.realpath(out) != replaces:
+            if sync and os.path.exists(out) and os.path.realpath(out) not in (replaces or []):
                 raise RuntimeError(f"{os.path.basename(out)} is already on the drive.")
             part = os.path.join(d, "." + os.path.basename(out) + ".dwpart")
             try:

@@ -4,6 +4,17 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.5.11 - 2026-12-02
+
+- **Fix (updating ISOs on a stick):** an update replaced only one copy of a product — the
+  newest one on the stick. An older copy beside it (e.g. an Ubuntu 20.04.2 next to the Ubuntu
+  that was updated) stayed behind and kept showing a newer version. An update now replaces
+  **every** copy of the product on the stick that is not switched to *Keep*, once the new one
+  has been downloaded and checked.
+- Older copies already left on a stick say so in the ISO list (*older copy — the newest … is
+  also on the drive*), and **Remove older copies (n)** deletes them in one go (copies switched
+  to *Keep* stay).
+
 ## 0.5.10 - 2026-12-02
 
 - **Fix (updates):** the update check also asks GitHub for its latest release directly. GitHub's
