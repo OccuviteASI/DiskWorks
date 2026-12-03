@@ -1,6 +1,7 @@
 # Builds DiskWorks for Windows and Linux on GitHub's runners (PyInstaller cannot
 # cross-compile) and publishes them on the release v<version>:
-#   DiskWorks-<v>-win64.exe   DiskWorks-<v>-linux-x86_64
+#   DiskWorks-<v>-win64-setup.exe (per-user installer, 0.8.0)   DiskWorks-<v>-win64.exe (portable)
+#   DiskWorks-<v>-linux-x86_64
 # each with a <asset>.sha256.  The release becomes a full release as soon as both are built.
 # The Mac app (DiskWorks-<v>-mac-arm64.zip) is built by mac.yml, on its own queue, and added to
 # the same release when a macOS runner is free: GitHub's macOS runners can wait 15-25 minutes,
@@ -91,15 +92,37 @@ jobs:
           if ($s.version -ne '${{ needs.release.outputs.version }}' -or -not $s.frozen) { Write-Output "::error title=smoke test::wrong version or not frozen"; exit 1 }
           try { Invoke-RestMethod -Method Post http://127.0.0.1:8799/api/quit -Body '{}' | Out-Null } catch {}
           Start-Sleep 2; Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $c = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+          $iscc = $c | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = $c | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+          if (-not $iscc) { Write-Output "::error title=Inno Setup::ISCC.exe not found"; exit 1 }
+          "ISCC=$iscc" | Out-File -Append $env:GITHUB_ENV
+      - name: Build the installer (one-folder build + Inno Setup)
+        run: |
+          set -o pipefail
+          if ! python build.py --installer --no-mac 2>&1 | tee build-setup.log; then
+            tail -n 60 build-setup.log | python -c "import sys; print('::error title=installer build failed::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
+            exit 1
+          fi
+      - name: Install, update and uninstall test
+        shell: pwsh
+        run: pwsh tools/installer_test.ps1 -Setup "dist\win64\DiskWorks-${{ needs.release.outputs.version }}-win64-setup.exe" -Version "${{ needs.release.outputs.version }}"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=${{ needs.release.outputs.version }}
           A=DiskWorks-$V-win64.exe
+          I=DiskWorks-$V-win64-setup.exe
           cp dist/win64/DiskWorks.exe "$A"
-          python -c "import hashlib,sys; n=sys.argv[1]; open(n+'.sha256','w').write(hashlib.sha256(open(n,'rb').read()).hexdigest()+'  '+n+'\n')" "$A"
-          gh release upload "v$V" "$A" "$A.sha256" --clobber
+          cp "dist/win64/$I" "$I"
+          for n in "$A" "$I"; do
+            python -c "import hashlib,sys; n=sys.argv[1]; open(n+'.sha256','w').write(hashlib.sha256(open(n,'rb').read()).hexdigest()+'  '+n+'\n')" "$n"
+          done
+          gh release upload "v$V" "$I" "$I.sha256" "$A" "$A.sha256" --clobber
 
   linux:
     needs: release

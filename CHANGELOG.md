@@ -4,6 +4,26 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.0 - 2026-12-03
+
+- **DiskWorks can now be installed on Windows.** `DiskWorks-<version>-win64-setup.exe` installs it
+  for your Windows account only (no administrator password needed) under
+  `%LOCALAPPDATA%\Programs\DiskWorks`, with a Start menu entry, an optional desktop shortcut and an
+  uninstaller in *Settings → Apps*. The installer can tick *Start with Windows* for you (on by
+  default, since scheduled backups run while DiskWorks is running). Installed, DiskWorks starts
+  faster (nothing is unpacked at every start) and *Start with Windows* keeps working whatever
+  happens to the file you downloaded.
+- **Moving over from the single .exe:** *Settings → Install DiskWorks* downloads the installer,
+  checks it against its published SHA-256, closes this copy and runs it. Settings, backup jobs and
+  logs are shared, so nothing needs to move; afterwards the old .exe can be deleted.
+- **Updates of an installed DiskWorks** download the new installer and run it silently: it waits
+  for DiskWorks to close, replaces the program, keeps your choices (shortcuts, Start with Windows)
+  and starts DiskWorks again. The portable .exe is still published and still updates itself.
+- Updating is refused while a backup is running (it would be interrupted).
+- Uninstalling removes the program, its shortcuts and its *Start with Windows* entry; your
+  settings and backup jobs stay in `%LOCALAPPDATA%\DiskWorks`, and backups at their destinations
+  are never touched.
+
 ## 0.7.0 - 2026-12-03
 
 - **New Backup tab.** Back up files, folders, everything on a drive, or a whole drive image to:

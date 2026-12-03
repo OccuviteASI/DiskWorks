@@ -9,6 +9,11 @@ builds with `./build-mac.sh`, see `MACOS.md` — not yet run on a Mac). See
 `ARCHITECTURE.md` for how it is built, `REQUIREMENTS.md` for what it must do, what is
 done and what was deliberately left out, and `CHANGELOG.md` for releases.
 
+**Windows download:** `DiskWorks-<version>-win64-setup.exe` from the latest release installs
+DiskWorks for your account (no administrator password; Start menu, uninstaller, optional *Start
+with Windows*); `DiskWorks-<version>-win64.exe` is the same program as one portable file.
+Build the installer with `python build.py --installer` (needs Inno Setup 6).
+
 Run from source: `python diskworks.py` (needs `pip install -r requirements.txt` for the
 native window; `--browser` works with the standard library alone). Build:
 `python build.py` on Windows, `python build.py --wsl --linux-only` for the Linux binary
