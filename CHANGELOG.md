@@ -4,6 +4,33 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.7.0 - 2026-12-03
+
+- **New Backup tab.** Back up files, folders, everything on a drive, or a whole drive image to:
+  - **a folder or another drive** (a USB drive is recognised even when it gets a different letter),
+    a mapped drive or `\\server\share`, or your OneDrive / Dropbox / Google Drive folder;
+  - **a network share (SMB)** with its user name and password;
+  - **an SFTP server**, with a password or key file (DiskWorks remembers the server's identity and
+    refuses to connect if it changes);
+  - **cloud storage**: Amazon S3, Backblaze B2, Wasabi, Cloudflare R2, MinIO and other
+    S3-compatible services.
+- **Versions, like Time Machine.** Every backup is a version you can restore from. Only what
+  changed is stored again: unchanged files are not even re-read, a changed file stores only its
+  changed parts, and a drive image stores only the parts of the drive that changed. You choose how
+  many to keep — every version for 24 hours, one a day for 30 days, one a week for 52 weeks, one a
+  month (or forever), and a maximum number. Lock a version to keep it no matter what.
+- **When it runs:** every hour (or 2, 4, 6, 12 hours), daily or weekly at a set time, only when
+  you click *Back up now*, and — for a drive — **when you plug it in**. A backup missed while the
+  computer was off runs as soon as possible. Scheduled backups run while DiskWorks is open or in
+  the tray; turn on *Start with Windows* so they run after you sign in.
+- **Encryption** with a password (AES-256); without it the backup cannot be read, file names
+  included. **Verify** reads back everything written and checks it; *Check the backup* and
+  *Verify every byte* re-check later. **Skip lists** leave out `*.tmp`, `node_modules` or any
+  name or path you add.
+- **Restore** any version: browse its folders, tick files or folders (or a drive image), and put
+  them back where they were (keeping both, replacing, or skipping files that are there) or into
+  another folder. **Open a backup** restores from a backup made on another computer.
+
 ## 0.6.0 - 2026-12-02
 
 - **New look: "Sunset".** The DiskWorks icon is now an orange-to-pink tile, everywhere: the

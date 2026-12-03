@@ -30,10 +30,12 @@ jobs:
           python-version: "3.14"
       - name: macOS backend unit checks
         run: |
+          python -m pip install --quiet cryptography
           python tools/mac_unit.py
           python tools/smart_unit.py
           python tools/update_unit.py
           python tools/ventoy_unit.py
+          python tools/backup_unit.py
       - name: Build DiskWorks.app
         env:
           PYTHON: python

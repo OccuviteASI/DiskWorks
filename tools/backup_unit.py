@@ -1,0 +1,277 @@
+"""Backup unit checks (no network, no admin): AWS SigV4 against the published example, retention
+thinning, exclusions, the schedule, and full backup -> change -> backup -> restore -> delete
+version -> check rounds through the real service on a folder destination, plain and encrypted.
+
+    python tools/backup_unit.py
+Optional live destinations (servers you run yourself), any of:
+    DW_SFTP=host:port:user:password   DW_SMB=server:share:user:password   DW_S3=endpoint:region:bucket:access:secret
+"""
+import datetime as dt
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+
+here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, here)
+import dw_backup as B  # noqa: E402
+import dw_backup_dest as bd  # noqa: E402
+import dw_backup_repo as br  # noqa: E402
+from diskworks import EventLog  # noqa: E402
+
+fails = 0
+
+
+def check(cond, what):
+    global fails
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        fails += 1
+
+
+# -- SigV4: the GET Object example from the S3 documentation ("Signature Calculations ... Header") ----------
+h = bd.sigv4_headers("GET", "https://examplebucket.s3.amazonaws.com/test.txt", "us-east-1", "AKIAIOSFODNN7EXAMPLE",
+                     "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", hashlib.sha256(b"").hexdigest(), {"Range": "bytes=0-9"},
+                     now=dt.datetime(2013, 5, 24, tzinfo=dt.timezone.utc))
+check(h["authorization"].endswith("Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"), "SigV4 matches the AWS example")
+
+# -- retention ------------------------------------------------------------------------------------------------
+now = time.mktime((2026, 12, 3, 12, 0, 0, 0, 0, -1))
+snaps = [{"id": f"s{i}", "ts": now - i * 3600, "pinned": False} for i in range(0, 24 * 120)]   # hourly for 120 days
+keep, drop = br.retention_plan(snaps, {"hours": 24, "days": 30, "weeks": 52, "months": 0}, now)
+check(len(keep) + len(drop) == len(snaps) and "s0" in keep, "retention keeps the newest")
+check(len([k for k in keep if int(k[1:]) <= 24]) == 25, "every version of the last 24 hours")
+days = {time.strftime("%Y-%m-%d", time.localtime(now - int(k[1:]) * 3600)) for k in keep}
+check(29 <= len(days) <= 47, f"about one per day for 30 days, then weekly ({len(days)} days kept)")
+check(all(int(k[1:]) <= 24 * 7 * 52 for k in keep), "nothing older than the weekly window")
+snaps[-1]["pinned"] = True
+keep2, _ = br.retention_plan(snaps, {"hours": 24, "days": 30, "weeks": 52}, now)
+check(snaps[-1]["id"] in keep2, "a locked version is never thinned")
+keep3, _ = br.retention_plan(snaps, {"hours": 24, "days": 30, "weeks": 52, "maxVersions": 10}, now)
+check(len(keep3) == 11, f"max versions 10 (+1 locked) -> {len(keep3)}")
+keep4, _ = br.retention_plan(snaps, {"hours": 0, "days": 0, "weeks": 0, "months": -1}, now)
+check(len(keep4) == 6, f"monthly forever: one per month + the locked one ({len(keep4)})")
+
+# -- exclusions --------------------------------------------------------------------------------------------------
+ex = br.Excluder(["*.tmp", "node_modules", "Videos/*.mkv", "# comment"])
+check(ex("a/b/x.tmp", "x.tmp") and ex("p/node_modules", "node_modules") and ex("Videos/a.mkv", "a.mkv"), "exclusions match")
+check(not ex("Other/a.mkv", "a.mkv") and not ex("a/x.txt", "x.txt"), "exclusions leave the rest")
+
+# -- schedule ---------------------------------------------------------------------------------------------------------
+base = time.mktime((2026, 12, 3, 10, 0, 0, 0, 0, -1))
+j = {"created": base, "schedule": {"freq": "daily", "at": "12:00"}, "state": {}}
+check(B.next_due(j) == base + 2 * 3600, "daily: first run at the next 12:00")
+j["state"] = {"lastSuccess": base + 2 * 3600}
+check(B.next_due(j) == base + 26 * 3600, "daily: then the next day")
+j = {"created": base, "schedule": {"freq": "hourly", "every": 4}, "state": {"lastSuccess": base}}
+check(B.next_due(j) == base + 4 * 3600 - 60, "every 4 hours")
+j["state"].update({"lastRun": base + 5 * 3600, "lastError": "x"})
+check(B.next_due(j) == base + 5 * 3600 + B.RETRY_AFTER, "failed run retried after 15 min")
+j = {"created": base, "schedule": {"freq": "weekly", "at": "09:30", "day": 0}, "state": {}}   # 2026-12-03 is a Thursday
+due = B.next_due(j)
+check(time.localtime(due).tm_wday == 0 and time.strftime("%H:%M", time.localtime(due)) == "09:30", "weekly: Monday 09:30")
+check(B.next_due({"schedule": {"freq": "manual"}}) is None, "manual never due")
+
+
+# -- volumes: found again by id at a new mount point; an absent drive is never its empty mount point ---------------
+tmpv = tempfile.mkdtemp(prefix="dwvol-")
+os.makedirs(os.path.join(tmpv, "mntA"))
+os.makedirs(os.path.join(tmpv, "mntB", "Backups"))
+inv_a = {"disks": [{"name": "sdz", "serial": "S1", "partitions": [{"number": 1, "uuid": "U-1", "label": "USB", "mountpoints": [os.path.join(tmpv, "mntA")]}]}]}
+inv_b = {"disks": [{"name": "sdz", "serial": "S1", "partitions": [{"number": 1, "uuid": "U-1", "label": "USB", "mountpoints": [os.path.join(tmpv, "mntB")]}]}]}
+inv_none = {"disks": [{"name": "sda", "partitions": [{"number": 1, "uuid": "SYS", "mountpoints": ["/"]}]}]}
+vol = B.volume_of(os.path.join(tmpv, "mntA", "Backups"), B.volume_roots(inv_a))
+check(vol and vol["key"] == "U-1" and vol["rel"] == "Backups", "destination remembers its drive")
+check(B.resolve_path(os.path.join(tmpv, "mntA", "Backups"), vol, B.volume_roots(inv_b)) == os.path.join(tmpv, "mntB", "Backups"), "drive found at its new mount point")
+check(B.resolve_path(os.path.join(tmpv, "mntA", "Backups"), vol, B.volume_roots(inv_none)) is None, "unplugged drive: not its empty mount point")
+shutil.rmtree(tmpv, ignore_errors=True)
+
+
+# -- the service on a folder ----------------------------------------------------------------------------------------
+class FakeApp:
+    def __init__(self, sd):
+        self.sd = sd
+        self.log = EventLog(100)
+        self.stop = threading.Event()
+        self.windows = []
+        self.tray = None
+        self.helper = None
+
+    def info(self, m):
+        pass
+
+    def current_inventory(self):
+        return {"disks": []}
+
+    def helper_ready(self):
+        return False
+
+
+def wait(svc, timeout=60):
+    t0 = time.time()
+    time.sleep(0.2)
+    while (svc.queue or svc.state.get("running")) and time.time() - t0 < timeout:
+        time.sleep(0.1)
+    return [e["msg"] for e in svc.events.since(0)]
+
+
+def tree_digest(root):
+    out = {}
+    for dp, _dn, fn in os.walk(root):
+        for n in fn:
+            p = os.path.join(dp, n)
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, root)] = (hashlib.sha256(f.read()).hexdigest(), int(os.path.getmtime(p)))
+    return out
+
+
+def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
+    tmp = tempfile.mkdtemp(prefix="dwbk-")
+    try:
+        sd = os.path.join(tmp, "state")
+        os.makedirs(sd)
+        src = os.path.join(tmp, "src")
+        os.makedirs(os.path.join(src, "docs", "deep"))
+        os.makedirs(os.path.join(src, "node_modules"))
+        with open(os.path.join(src, "docs", "a.txt"), "w") as f:
+            f.write("hello " * 1000)
+        with open(os.path.join(src, "docs", "deep", "big.bin"), "wb") as f:
+            f.write(os.urandom(9 * 2**20 + 123))
+        with open(os.path.join(src, "zeros.bin"), "wb") as f:
+            f.write(b"\0" * (8 * 2**20))
+        with open(os.path.join(src, "node_modules", "skip.js"), "w") as f:
+            f.write("x")
+        with open(os.path.join(src, "x.tmp"), "w") as f:
+            f.write("x")
+        if dest.get("kind") == "folder":
+            dest = {"kind": "folder", "path": os.path.join(tmp, "dest")}
+            os.makedirs(dest["path"])
+        app = FakeApp(sd)
+        svc = B.Backup(app)
+        job = {"name": f"Test {tag}", "sources": [{"type": "path", "path": src}], "dest": dest, "secret": secret,
+               "excludes": ["node_modules", "*.tmp"], "schedule": {"freq": "manual"}, "encrypt": encrypt,
+               "password": "correct horse" if encrypt else "", "verify": True}
+        r = svc.save({"job": job})
+        jid = r["job"]["id"]
+        svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+        ev = wait(svc)
+        st = svc.job(jid)["state"]
+        check(not st.get("lastError") and st.get("versions") == 1, f"[{tag}] first backup ({ev[-1]})")
+        res = st["lastResult"]
+        check(res["files"] == 3, f"[{tag}] 3 files, exclusions applied ({res['files']})")
+        up1 = res["uploaded"]
+        # unchanged: nothing new
+        time.sleep(1.1)
+        svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+        wait(svc)
+        res2 = svc.job(jid)["state"]["lastResult"]
+        check(res2["uploaded"] == 0 and res2["read"] == 0, f"[{tag}] unchanged files are not read again ({res2['read']} read)")
+        # change part of the big file: only that chunk is stored
+        p = os.path.join(src, "docs", "deep", "big.bin")
+        with open(p, "r+b") as f:
+            f.seek(5 * 2**20)
+            f.write(b"CHANGED")
+        os.utime(p, (time.time() + 5, time.time() + 5))
+        old_a = open(os.path.join(src, "docs", "a.txt")).read()
+        with open(os.path.join(src, "docs", "a.txt"), "w") as f:
+            f.write("new contents")
+        svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+        wait(svc)
+        res3 = svc.job(jid)["state"]["lastResult"]
+        check(0 < res3["uploaded"] < 5 * 2**20, f"[{tag}] a changed 4 MiB chunk only ({res3['uploaded']:,} bytes stored)")
+        handle = "job:" + jid
+        vs = svc.versions(handle, True)["versions"]
+        check(len(vs) == 3, f"[{tag}] three versions listed")
+        oldest = vs[-1]["id"]
+        srcs = svc.browse(handle, oldest, -1, "")["sources"]
+        items = svc.browse(handle, oldest, 0, "docs")["items"]
+        check([i["name"] for i in items] == ["deep", "a.txt"] and items[0]["size"] == 9 * 2**20 + 123, f"[{tag}] browse a version")
+        # restore the oldest version of docs/a.txt to the original place, keeping both
+        svc.enqueue({"kind": "restore", "handle": handle, "sid": oldest, "items": [{"src": 0, "path": "docs/a.txt"}], "target": "original", "conflict": "rename"})
+        ev = wait(svc)
+        restored = [n for n in os.listdir(os.path.join(src, "docs")) if n.startswith("a (restored")]
+        check(len(restored) == 1 and open(os.path.join(src, "docs", restored[0])).read() == old_a, f"[{tag}] restore old version next to the current one")
+        # restore everything of the oldest version to a folder and compare with the source as it was
+        out = os.path.join(tmp, "out")
+        svc.enqueue({"kind": "restore", "handle": handle, "sid": vs[0]["id"], "items": [{"src": 0, "path": ""}], "target": out, "conflict": "overwrite"})
+        wait(svc)
+        os.remove(os.path.join(src, "docs", restored[0]))
+        a, b = tree_digest(os.path.join(out, "src")), tree_digest(src)
+        for k in ("node_modules/skip.js", "x.tmp"):
+            b.pop(k.replace("/", os.sep), None)
+        check(a == b, f"[{tag}] full restore equals the source (contents + times)")
+        if a != b:
+            print("   restored-only:", {k: v for k, v in a.items() if b.get(k) != v}, "\n   source-only:", {k: v for k, v in b.items() if a.get(k) != v})
+        # lock, delete a version, check
+        svc.pin(handle, vs[1]["id"], True)
+        check(svc.versions(handle, True)["versions"][1]["pinned"], f"[{tag}] lock a version")
+        svc.enqueue({"kind": "forget", "handle": handle, "sids": [oldest]})
+        ev = wait(svc)
+        check(len(svc.versions(handle, True)["versions"]) == 2 and "freed" in ev[-1], f"[{tag}] delete a version + clean up ({ev[-1]})")
+        svc.enqueue({"kind": "check", "handle": handle, "full": True})
+        ev = wait(svc)
+        check("healthy" in ev[-1], f"[{tag}] full check ({ev[-1]})")
+        if encrypt:
+            # wrong password, and the right one, through Open a backup
+            store = bd.sub(dest if dest.get("kind") != "folder" else dest, svc.job(jid)["store"])
+            try:
+                svc.open_store({"dest": store, "secret": secret, "password": "wrong"})
+                check(False, f"[{tag}] wrong password refused")
+            except br.WrongPassword:
+                check(True, f"[{tag}] wrong password refused")
+            o = svc.open_store({"dest": store, "secret": secret, "password": "correct horse"})
+            check(len(svc.versions(o["handle"], True)["versions"]) == 2, f"[{tag}] open with the password")
+            # nothing readable in plain at the destination
+            if dest.get("kind") == "folder":
+                blob = b"".join(open(os.path.join(dp, n), "rb").read() for dp, _d, fn in os.walk(dest["path"]) for n in fn)
+                check(b"hello hello" not in blob and b"a.txt" not in blob and b"new contents" not in blob, f"[{tag}] no plain names or data stored")
+        else:
+            o = svc.open_store({"dest": dest, "secret": secret})       # the parent: finds the one store inside
+            check(o.get("handle") and len(svc.versions(o["handle"], True)["versions"]) == 2, f"[{tag}] Open a backup finds the store")
+        if dest.get("kind") == "folder" and not encrypt:
+            # plug-in trigger: the drive goes away, comes back, the last backup is over an hour old -> a backup starts
+            j0 = svc.job(jid)
+            j0["schedule"] = {"freq": "manual", "onConnect": True}
+            j0["dest"]["vol"] = {"key": "U-9", "rel": "", "label": "USB"}
+            mount = dest["path"]
+            app.current_inventory = lambda: {"disks": [{"name": "sys", "partitions": [{"number": 1, "uuid": "SYS", "mountpoints": ["/"]}]}]}
+            svc._tick()
+            check(svc.avail[jid] is False and not svc.queue, f"[{tag}] drive away: not available, nothing queued")
+            app.current_inventory = lambda: {"disks": [{"name": "u", "partitions": [{"number": 1, "uuid": "U-9", "mountpoints": [mount]}]}]}
+            svc._tick()
+            check(not svc.queue, f"[{tag}] connected again within an hour: no new backup")
+            j0["state"]["lastSuccess"] -= 2 * 3600
+            app.current_inventory = lambda: {"disks": [{"name": "sys", "partitions": [{"number": 1, "uuid": "SYS", "mountpoints": ["/"]}]}]}
+            svc._tick()
+            app.current_inventory = lambda: {"disks": [{"name": "u", "partitions": [{"number": 1, "uuid": "U-9", "mountpoints": [mount]}]}]}
+            svc._tick()
+            check(any(t.get("why") == "connected" for t in svc.queue) or svc.state.get("why") == "connected", f"[{tag}] connected after an hour: backup starts")
+            wait(svc)
+            check(svc.job(jid)["state"].get("lastSuccess", 0) > time.time() - 60, f"[{tag}] connected backup ran")
+        app.stop.set()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+roundtrip({"kind": "folder"}, "", False, "folder")
+try:
+    import cryptography  # noqa: F401
+    roundtrip({"kind": "folder"}, "", True, "folder+encrypted")
+except ImportError:
+    print("skip encrypted round trip (pip install cryptography)")
+
+if os.environ.get("DW_SFTP"):
+    host, port, user, pw, *path = os.environ["DW_SFTP"].split(":")
+    roundtrip({"kind": "sftp", "host": host, "port": int(port), "user": user, "path": (path[0] if path else f"bk-{os.getpid()}")}, pw, True, "sftp")
+if os.environ.get("DW_SMB"):
+    server, share, user, pw = os.environ["DW_SMB"].split(":")
+    roundtrip({"kind": "smb", "server": server, "share": share, "user": user, "path": f"run{os.getpid()}"}, pw, False, "smb")
+if os.environ.get("DW_S3"):
+    ep, region, bucket, access, secret = os.environ["DW_S3"].split("|")
+    roundtrip({"kind": "s3", "endpoint": ep, "region": region, "bucket": bucket, "accessKey": access, "prefix": f"run{os.getpid()}"}, secret, True, "s3")
+
+print("FAILED" if fails else "all passed")
+sys.exit(1 if fails else 0)

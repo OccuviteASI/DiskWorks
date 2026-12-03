@@ -11,3 +11,7 @@ pyfatfs>=1.1
 # tray icon: pystray on Windows / macOS (menu bar); Linux uses Qt's own tray. Pillow draws the icon
 pystray>=0.19.5 ; sys_platform != "linux"
 Pillow>=11.0
+# Backup: encryption (AES-256-GCM), SFTP and SMB destinations (S3 is signed in dw_backup_dest, no SDK)
+cryptography>=44
+paramiko>=3.5
+smbprotocol>=1.15

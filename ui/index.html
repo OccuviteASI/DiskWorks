@@ -34,6 +34,7 @@
   <button data-tab="access">Access</button>
   <button data-tab="speed">Speed</button>
   <button data-tab="space">Space</button>
+  <button data-tab="backup">Backup</button>
   <button data-tab="log">Log</button>
 </nav>
 
@@ -224,9 +225,113 @@
   </section>
 </section>
 
+<section id="tab-backup" class="tab hidden">
+  <section class="card">
+    <div class="row wrap">
+      <h2 class="grow" style="margin:0">Backup</h2>
+      <button id="bkOpenBtn" class="btn">Open a backup…</button>
+      <button id="bkNewBtn" class="btn primary">New backup…</button>
+    </div>
+    <p class="hint">Back up files, folders or whole drives to another drive, a network share, an SFTP server or cloud storage, every hour, day or week or when the drive is connected. Each backup is a version you can restore from; only what changed is stored again, and old versions are thinned the way Time Machine does it.</p>
+    <div id="bkSchedNote" class="note hidden"></div>
+    <div id="bkError" class="error hidden"></div>
+  </section>
+  <section id="bkRun" class="card hidden">
+    <div class="row"><b id="bkRunTitle" class="grow"></b><button id="bkCancel" class="btn small">Cancel</button></div>
+    <div class="progress"><div class="bar" id="bkRunBar"></div><span class="msg" id="bkRunMsg"></span></div>
+    <div class="hint" id="bkRunInfo" style="margin-top:6px"></div>
+    <div class="hint bk-cur" id="bkRunCur"></div>
+  </section>
+  <div id="bkJobs" class="bk-jobs"></div>
+  <div id="bkEvents" class="card bk-events hidden"></div>
+</section>
+
 </main>
 
 <!-- ================================================================== Dialogs -->
+<dialog id="dlgBackup" class="dlg wide">
+  <div class="dlg-head"><h3 id="bkEdTitle">New backup</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body bk-ed">
+    <div class="field"><label for="bkEdName">Name</label><input id="bkEdName" placeholder="e.g. Documents to USB drive" style="width:100%"></div>
+    <h4>What to back up</h4>
+    <div id="bkEdSources" class="bk-srcs"></div>
+    <div class="row wrap" style="margin-top:6px">
+      <button type="button" class="btn small" id="bkEdAddFolder">Add folder…</button>
+      <button type="button" class="btn small" id="bkEdAddFiles">Add files…</button>
+      <select id="bkEdVol"></select>
+      <select id="bkEdImg"></select>
+    </div>
+    <div class="row" style="margin-top:6px"><input id="bkEdTyped" class="grow" placeholder="…or type a path"><button type="button" class="btn small" id="bkEdAddTyped">Add</button></div>
+    <div class="chips" id="bkEdPlaces"></div>
+    <p class="hint warnish hidden" id="bkEdImgNote">A drive image copies every sector (restorable to a disk with Image → Restore). Reading a drive directly needs administrator rights, so image backups run only while DiskWorks is unlocked.</p>
+    <h4>Where to</h4>
+    <div id="bkDForm"></div>
+    <h4>When</h4>
+    <div class="row wrap">
+      <select id="bkEdFreq">
+        <option value="hourly:1">Every hour</option><option value="hourly:2">Every 2 hours</option><option value="hourly:4">Every 4 hours</option>
+        <option value="hourly:6">Every 6 hours</option><option value="hourly:12">Every 12 hours</option>
+        <option value="daily">Every day</option><option value="weekly">Every week</option><option value="manual">Only when I click Back up now</option>
+      </select>
+      <label class="fld" id="bkEdDayBox">on <select id="bkEdDay"><option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option></select></label>
+      <label class="fld" id="bkEdAtBox">at <input type="time" id="bkEdAt" value="12:00"></label>
+    </div>
+    <label class="chk" id="bkEdConnectBox"><input type="checkbox" id="bkEdConnect"> Also back up when the destination drive is connected (if the last backup is over an hour old)</label>
+    <p class="hint">A backup missed while the computer was off or the drive was away runs as soon as possible.</p>
+    <h4>Versions to keep</h4>
+    <div class="bk-ret">
+      <label>Every version for <input type="number" id="bkEdHours" min="0" max="8760"> hours</label>
+      <label>then one a day for <input type="number" id="bkEdDays" min="0" max="3650"> days</label>
+      <label>then one a week for <input type="number" id="bkEdWeeks" min="0" max="1040"> weeks</label>
+      <label>then one a month <select id="bkEdMonths"><option value="0">— none (delete older)</option><option value="6">for 6 months</option><option value="12">for 12 months</option><option value="24">for 2 years</option><option value="60">for 5 years</option><option value="-1">forever</option></select></label>
+      <label>and never more than <input type="number" id="bkEdMax" min="0" placeholder="no limit"> versions</label>
+    </div>
+    <p class="hint">Locked versions (the lock in Restore) are always kept. Versions share unchanged data, so keeping many costs little.</p>
+    <h4>Options</h4>
+    <div class="opts">
+      <label class="chk"><input type="checkbox" id="bkEdEncrypt"> Encrypt the backup with a password (AES-256)</label>
+      <div id="bkEdPwBox" class="two" style="margin:4px 0 8px 24px">
+        <label class="fld2">Password<input type="password" id="bkEdPw" autocomplete="new-password"></label>
+        <label class="fld2">Again<input type="password" id="bkEdPw2" autocomplete="new-password"></label>
+        <p class="hint span2">Without this password nobody can read the backup — including you. Keep it somewhere safe. DiskWorks remembers it on this computer so scheduled backups can run.</p>
+      </div>
+      <label class="chk"><input type="checkbox" id="bkEdVerify"> Verify: read back everything written and check it</label>
+      <label class="chk"><input type="checkbox" id="bkEdNotify"> Notify me when a backup fails or a connected drive is done</label>
+    </div>
+    <div class="field" style="margin-top:10px"><label for="bkEdExcl">Skip these (one per line: a name like <code>*.tmp</code> or <code>node_modules</code> anywhere, or a path like <code>Videos/*.mkv</code>)</label><textarea id="bkEdExcl" rows="5" style="width:100%"></textarea></div>
+  </div>
+  <div class="dlg-foot"><div id="bkEdErr" class="error grow hidden"></div><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="bkEdSave">Save</button></div>
+</dialog>
+
+<dialog id="dlgRestore" class="dlg wide">
+  <div class="dlg-head"><h3 id="bkRsTitle">Restore</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body bk-rs">
+    <div class="bk-rs-cols">
+      <div><h4>Versions</h4><div id="bkRsVers" class="bk-vers"></div></div>
+      <div><div class="row"><h4 class="grow">Contents</h4><button class="btn small" id="bkRsAll">Select all here</button></div><div id="bkRsBrowse"></div></div>
+    </div>
+  </div>
+  <div class="dlg-foot wrap">
+    <label class="fld">Restore to <select id="bkRsTarget"><option value="original">where it was</option><option value="folder">another folder</option></select></label>
+    <span id="bkRsFolderBox" class="row hidden"><input id="bkRsFolder" placeholder="Folder"><button class="btn small" id="bkRsBrowseOut">Browse…</button></span>
+    <label class="fld">If a file is there <select id="bkRsConflict"><option value="rename">keep both</option><option value="overwrite">replace it</option><option value="skip">skip</option></select></label>
+    <span class="grow"></span>
+    <div id="bkRsErr" class="error hidden"></div>
+    <button class="btn primary" id="bkRsGo" disabled>Restore</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBkOpen" class="dlg wide">
+  <div class="dlg-head"><h3>Open a backup</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body">
+    <p class="hint">Restore from a DiskWorks backup made on another computer, or by a backup job you removed. Point to where it is (the folder that holds it, or the backup folder itself).</p>
+    <div id="bkOForm"></div>
+    <div class="field" style="margin-top:10px"><label for="bkOpPw">Password (encrypted backups)</label><input type="password" id="bkOpPw" autocomplete="off"></div>
+    <div id="bkOpChoose" class="chips"></div>
+  </div>
+  <div class="dlg-foot"><div id="bkOpErr" class="error grow hidden"></div><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="bkOpGo">Open</button></div>
+</dialog>
+
 <dialog id="dlgNotes" class="dlg">
   <div class="dlg-head"><h3>What's new</h3><button class="icon-btn" data-close>✕</button></div>
   <div class="dlg-body">
@@ -333,5 +438,6 @@
 <script src="/ui/access.js"></script>
 <script src="/ui/speed.js"></script>
 <script src="/ui/space.js"></script>
+<script src="/ui/backup.js"></script>
 </body>
 </html>

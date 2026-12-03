@@ -78,7 +78,7 @@ def check_python_deps() -> None:
             import AppKit, WebKit, objc  # noqa: F401
         except ImportError:
             sys.exit("build: PyObjC (AppKit/WebKit) is missing -- pip install -r requirements.txt")
-    for mod in ("pycdlib", "pyfatfs"):
+    for mod in ("pycdlib", "pyfatfs", "cryptography", "paramiko", "smbclient"):
         try:
             __import__(mod)
         except ImportError:
@@ -118,6 +118,10 @@ def pyinstaller_cmd(console: bool, onedir: bool, binaries: list[str]) -> list[st
            "--hidden-import", "dw_speed", "--hidden-import", "dw_space", "--hidden-import", "dw_smart",
            "--hidden-import", "dw_update", "--hidden-import", "dw_tray",
            "--hidden-import", "dw_ventoy", "--hidden-import", "dw_catalog", "--hidden-import", "dw_autostart",
+           "--hidden-import", "dw_backup", "--hidden-import", "dw_backup_repo", "--hidden-import", "dw_backup_dest",
+           # backup destinations / encryption (imported when used)
+           "--hidden-import", "paramiko", "--hidden-import", "smbclient", "--collect-submodules", "smbprotocol",
+           "--collect-submodules", "spnego", "--hidden-import", "cryptography.hazmat.primitives.ciphers.aead",
            "--hidden-import", "PIL.Image", "--hidden-import", "PIL.ImageDraw",
            "--hidden-import", "dw_win" if WINDOWS else "dw_linux",
            "--exclude-module", "tkinter", "--exclude-module", "unittest",

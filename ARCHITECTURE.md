@@ -296,6 +296,9 @@ never offered for the boot disk or the ESP.
 | `logs/<YYYY-MM-DD>.log` | Session command log (command, exit code, duration, output) |
 | `tables/<disk-id>-<ts>.sfdisk` / `.gpt` | Partition-table backups made before every table write (R-019) |
 | `webview/` | WebView2 / Qt profile data |
+| `backup-jobs.json` | Backup jobs (0600; destination passwords / keys and encryption passwords DPAPI-protected on Windows) and their last result |
+| `backup-cache/<store id>.known` | The chunk ids a backup store holds (so a backup does not list the destination every time) |
+| `backup-hostkeys.json` | SFTP servers' remembered key fingerprints |
 
 Backups (`.img`, `.img.zst`, `.json` manifests) live wherever the user chooses; the
 app remembers only the folder. On Linux the root helper writes journal and log
@@ -564,6 +567,51 @@ stick from the stick record, the entry's file-name pattern or its ISO volume lab
 read at 32808), and `/api/catalog/identify` feeds the ISO list's *What it is* column. *Keep* is per
 file: `ventoy/diskworks-keep.json` on the stick, `keep` in the local index; an update replaces the
 file it updates unless that file is marked.
+
+## 9b. Backup (0.7.0)
+
+Three modules, all in the window process with the user's rights (a drive image reads the disk
+through the helper's `raw_read` verb, 4 MiB at a time, so it needs Unlock):
+
+```
+dw_backup_dest.py   one interface (put / get / exists / delete / walk / listdirs / space) over
+                    folder (incl. UNC, mapped drives, cloud-sync folders) · SMB (smbprotocol;
+                    one transfer at a time, it runs out of credits otherwise) · SFTP (paramiko,
+                    trust-on-first-use host key in backup-hostkeys.json) · S3 (SigV4 signed here
+                    with urllib, path-style except *.amazonaws.com); writes go to <name>.part
+                    then rename where the protocol has one. protect()/unprotect(): DPAPI on
+                    Windows for saved passwords, the job file is 0600 elsewhere.
+dw_backup_repo.py   the store: config.json (format 1, id, chunk 4 MiB, encryption: random 64-byte
+                    key wrapped with AES-GCM under scrypt(password)); objects/ab/<id> (id = SHA-256
+                    of the plain chunk, or HMAC-SHA256 with the key when encrypted; body = "DWB1" +
+                    flags + zstd (or zlib) + AES-256-GCM with the id as associated data);
+                    snapshots/<UTC time>-<ms><rnd>.snap (+ .info summary, + .pin when locked);
+                    lock.json (host, pid, time; stale after 6 h). retention_plan(): every version
+                    for N hours, one per day / ISO week / month for N, max count; newest and
+                    locked always kept. gc(): delete chunks no snapshot references.
+dw_backup.py        jobs (backup-jobs.json), queue + one worker, scheduler (20 s tick), Runner
+                    (scan → reuse entries whose size + mtime_ns match the newest version → read
+                    changed files in 4 MiB chunks → upload unknown chunks on 3 (local) / 6
+                    (remote) threads, each read back when Verify is on → snapshot → thin → gc),
+                    Restorer (temp file + rename, times and modes restored, images sparse).
+```
+
+Snapshot entries: `[source, rel, type, size, mtime_ns, mode, [chunk ids], (link target)]`,
+type `d` folder, `f` file, `l` symlink (not on Windows), `i` drive image. Sources record `base`
+(the folder that relative paths start from) so *restore to where it was* works on another
+version of the tree.
+
+A destination folder on a drive records the volume (`uuid` / partition GUID / serial + number)
+and the path inside it, so a USB drive is found at a new letter or mount point; if that volume is
+not attached the destination is *not connected* (never its empty mount-point folder). The
+scheduler queues a job when it is due (missed runs: as soon as possible; failed: again after 15
+minutes) and, with *when the drive is connected*, when its destination goes from absent to present
+and the last backup is over an hour old. The known-chunk set is cached per store in
+`backup-cache/<store id>.known` (re-listed from the destination weekly and after a failed check).
+
+Routes: `GET /api/backup/jobs`, `/api/backup/events`; `POST /api/backup/save | delete | run |
+cancel | test | open | close | versions | browse | restore | pin | forget | check | pick |
+forgetkey`. Handles: `job:<id>` for a job's store, `open:<rnd>` for Open a backup.
 
 ## 10. Bundled assets and build pipeline
 

@@ -27,7 +27,7 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
@@ -661,7 +661,7 @@ def status_payload(app: App) -> dict:
         "update": app.updater.summary() if app.updater else None,
         "ui": app.take_ui_request(),
         "features": {"ops": bool(app.jobs), "image": bool(app.jobs), "access": bool(app.jobs), "speed": bool(app.jobs and app.jobs.speed), "space": bool(app.jobs and app.jobs.space),
-                     "smart": bool(app.jobs and app.jobs.smart)},
+                     "smart": bool(app.jobs and app.jobs.smart), "backup": bool(app.jobs and app.jobs.backup)},
     }
 
 

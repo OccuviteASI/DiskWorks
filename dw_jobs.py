@@ -45,6 +45,12 @@ class Jobs:
             self.space = dw_space.SpaceScan(app)
         except ImportError:
             pass
+        self.backup = None
+        try:
+            import dw_backup
+            self.backup = dw_backup.Backup(app)
+        except ImportError:
+            pass
         # drive health: window-side cache + routes; the reads run in the helper
         self.smart = None
         try:
@@ -89,6 +95,8 @@ class Jobs:
             return True
         if self.smart and self.smart.handle_get(h, path, q):
             return True
+        if self.backup and path.startswith("/api/backup/") and self.backup.handle_get(h, path, q):
+            return True
         return False
 
     def handle_post(self, h, path: str, body: dict) -> bool:
@@ -122,6 +130,8 @@ class Jobs:
         if self.space and self.space.handle_post(h, path, body):
             return True
         if self.smart and self.smart.handle_post(h, path, body):
+            return True
+        if self.backup and path.startswith("/api/backup/") and self.backup.handle_post(h, path, body):
             return True
         return False
 
