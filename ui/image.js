@@ -8,7 +8,7 @@ const IM = { mode: 'write', targets: [], hash: null, path: '', info: null, disk:
 const slug = s => String(s || 'disk').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'disk';
 const stamp = () => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 const fmtSpeed = b => b ? fmtBytes(b) + '/s' : '';
-const fmtEta = s => (s == null || !isFinite(s)) ? '' : s < 60 ? `${Math.round(s)} s left` : s < 3600 ? `${Math.round(s / 60)} min left` : `${(s / 3600).toFixed(1)} h left`;
+const fmtEta = s => (s == null || !isFinite(s)) ? '' : `${fmtDuration(s)} left`;
 
 async function loadTargets() {
   const r = await api('/api/image/targets');

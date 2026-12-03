@@ -36,6 +36,14 @@ function fmtDec(x) {  // decimal GB, what the box says
   while (v >= 1000 && i < units.length - 1) { v /= 1000; i++; }
   return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${units[i]}`;
 }
+// time left: "40 s", "23 min", and from an hour up "1h 23m"
+function fmtDuration(s) {
+  if (s == null || !isFinite(s) || s < 0) return '';
+  if (s < 60) return `${Math.max(1, Math.round(s))} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
 const fmtPct = p => (p == null || isNaN(p)) ? '—' : `${Math.round(p)} %`;
 const fmtWhen = ts => new Date(ts * 1000).toLocaleTimeString([], { timeStyle: 'medium' });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

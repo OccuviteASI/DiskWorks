@@ -28,9 +28,11 @@ import dw_backup_dest as bd
 import dw_backup_repo as br
 
 IS_WIN = os.name == "nt"
+FIRST_RUN_DELAY = 180     # a new backup starts by itself three minutes after it is created (Time Machine)
 CONNECT_GAP = 3600          # a drive connected again within an hour of the last backup does not start another
 RETRY_AFTER = 900           # a failed scheduled backup is tried again after 15 minutes
-DEFAULT_POLICY = {"hours": 24, "days": 30, "weeks": 52, "months": 0, "maxVersions": 0}
+# Time Machine's: every backup for 24 hours, daily ones for a month, weekly ones for as long as there is room
+DEFAULT_POLICY = {"hours": 24, "days": 30, "weeks": -1, "months": 0, "maxVersions": 0}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -103,6 +105,11 @@ def next_due(job: dict, now: float | None = None) -> float | None:
     freq = sch.get("freq") or "manual"
     st = job.get("state") or {}
     last = st.get("lastSuccess")
+    if freq != "manual" and not last and not st.get("lastRun") and job.get("firstRunAt"):
+        return float(job["firstRunAt"])          # the first backup of a new job
+    # a cancelled backup counts as this round done: the next one waits for its scheduled time
+    if st.get("lastCancel") and float(st["lastCancel"]) > float(last or 0):
+        last = float(st["lastCancel"])
     anchor = last or job.get("created") or time.time()
     if freq == "hourly":
         every = max(1, int(sch.get("every") or 1)) * 3600
@@ -136,7 +143,7 @@ def schedule_text(job: dict) -> str:
         s = f"Weekly, {WEEKDAYS[int(sch.get('day') or 0) % 7]} at {sch.get('at') or '12:00'}"
     else:
         s = "Manual"
-    if sch.get("onConnect"):
+    if sch.get("onConnect") and ((job.get("dest") or {}).get("vol") or {}).get("removable"):
         s += " · when the drive is connected"
     return s
 
@@ -196,7 +203,28 @@ class Backup:
         out["nextDue"] = next_due(j) if j.get("enabled", True) else None
         out["destAvailable"] = self.avail.get(j["id"])
         out["queued"] = any(t.get("job") == j["id"] for t in self.queue)
+        out["liveSpace"] = self._live_space(j)
         return out
+
+    def _live_space(self, j: dict) -> dict | None:
+        """used / free / total of the destination drive now (folder destinations that are attached)."""
+        d = j.get("dest") or {}
+        if (d.get("kind") or "folder") != "folder":
+            return None
+        p = resolve_path(d.get("path") or "", d.get("vol"), self._roots())
+        if not p:
+            return None
+        import shutil
+        while p and not os.path.isdir(p):
+            q = os.path.dirname(p)
+            if q == p:
+                return None
+            p = q
+        try:
+            u = shutil.disk_usage(p)
+            return {"total": u.total, "used": u.total - u.free, "free": u.free}
+        except OSError:
+            return None
 
     # -- routes --------------------------------------------------------------------------------------
     def handle_get(self, h, path: str, q: dict) -> bool:
@@ -323,7 +351,7 @@ class Backup:
                 "enabled": bool(j.get("enabled", True)),
                 "sources": srcs, "dest": {k: v for k, v in dest.items() if k not in ("secret",)},
                 "excludes": [str(x) for x in (j.get("excludes") or []) if str(x).strip()][:500],
-                "schedule": {"freq": (j.get("schedule") or {}).get("freq") or "daily",
+                "schedule": {"freq": (j.get("schedule") or {}).get("freq") or "hourly",
                              "every": int((j.get("schedule") or {}).get("every") or 1),
                              "at": str((j.get("schedule") or {}).get("at") or "12:00")[:5],
                              "day": int((j.get("schedule") or {}).get("day") or 0) % 7,
@@ -332,7 +360,10 @@ class Backup:
                 "encrypt": bool(j.get("encrypt")) if not old else bool(old.get("encrypt")),
                 "verify": bool(j.get("verify", True)),
                 "notify": bool(j.get("notify", True)),
+                "thinWhenFull": bool(j.get("thinWhenFull", True)),
+                "maxBytes": max(0, int(j.get("maxBytes") or 0)),
                 "state": old.get("state", {}) if old else {},
+                "firstRunAt": old.get("firstRunAt") if old else time.time() + FIRST_RUN_DELAY,
             }
             if old and bool(j.get("encrypt")) != bool(old.get("encrypt")) and old.get("state", {}).get("versions"):
                 raise RuntimeError("Encryption cannot be switched on or off for an existing backup; make a new backup job instead.")
@@ -626,7 +657,7 @@ class Backup:
             if due is not None and due <= now:
                 self.enqueue({"kind": "backup", "job": j["id"], "why": "schedule"})
             elif (j.get("schedule") or {}).get("onConnect") and was is False and \
-                    now - float(st.get("lastSuccess") or 0) > CONNECT_GAP:
+                    now - max(float(st.get("lastSuccess") or 0), float(st.get("lastCancel") or 0)) > CONNECT_GAP:
                 self._ev("info", f"{j['name']}: the destination drive was connected")
                 self.enqueue({"kind": "backup", "job": j["id"], "why": "connected"})
 
@@ -653,8 +684,15 @@ class Backup:
             self._progress(phase="Thinning old versions")
             pruned = self._prune(repo, j.get("retention") or DEFAULT_POLICY)
             result["pruned"] = pruned
+            if j.get("maxBytes"):
+                self._make_room(repo, 0, j, after=True)
+            self._progress(phase="Measuring the backup")
+            try:
+                st["storeBytes"] = repo.usage()
+            except Exception:
+                pass
             snaps = repo.snapshots()
-            st.update({"lastSuccess": t0, "lastError": None, "lastResult": result, "versions": len(snaps),
+            st.update({"lastSuccess": t0, "lastError": None, "lastCancel": None, "lastResult": result, "versions": len(snaps),
                        "newest": snaps[0]["ts"] if snaps else None, "oldest": snaps[-1]["ts"] if snaps else None})
             sp = repo.dest.space()
             if sp:
@@ -670,7 +708,8 @@ class Backup:
                 self._notify(msg + (" You can disconnect the drive." if task.get("why") == "connected" else ""))
         except _Cancelled:
             st["lastError"] = None
-            self._ev("error", f"{j['name']}: backup cancelled. The next backup continues where this one stopped.")
+            st["lastCancel"] = time.time()
+            self._ev("warn", f"{j['name']}: backup skipped. The next scheduled backup continues where this one stopped.")
         except Exception as e:
             st["lastError"] = str(e)
             self._ev("error", f"{j['name']}: backup failed: {e}")
@@ -701,6 +740,53 @@ class Backup:
             r = repo.gc(progress=lambda m: self._progress(current=m), cancel=self._cancelled)
             self._ev("info", f"Freed {r.get('removed', 0):,} unused chunks")
         return len(drop)
+
+    def _make_room(self, repo, need: int, job: dict, after: bool = False) -> None:
+        """Remove the oldest versions (never locked ones, never the newest) while
+          - the destination's free space is below what this backup may add (`thinWhenFull`, the
+            Time Machine behaviour; only where the destination reports its space), or
+          - this backup would take more than the job's limit (`maxBytes`).
+        `need` is the changed data before compression and de-duplication, so before a backup this
+        errs on the side of room; after it (`after`, need 0) the measured size is enforced exactly."""
+        cap = int(job.get("maxBytes") or 0)
+        full = bool(job.get("thinWhenFull", True)) and not after
+        if not cap and not full:
+            return
+        want = (int(need * 1.05) + 256 * 2**20) if need or not after else 0
+
+        def short() -> tuple[int, str]:
+            gaps = []
+            if full:
+                sp = repo.dest.space()
+                if sp and sp.get("total"):
+                    gaps.append((want - sp["free"], f"the destination has {_size(sp['free'])} free"))
+            if cap:
+                used = repo.usage()
+                job.setdefault("state", {})["storeBytes"] = used
+                gaps.append((used + want - cap, f"this backup uses {_size(used)} of its {_size(cap)} limit"))
+            return max(gaps, default=(0, ""))
+
+        lack, why = short()
+        if lack <= 0:
+            return
+        snaps = repo.snapshots()
+        candidates = [x for x in reversed(snaps[1:]) if not x.get("pinned")]
+        for x in candidates:
+            if self._cancelled():
+                return
+            repo.delete_snapshot(x["id"])
+            self._progress(phase="Making room: removing the oldest versions", current=_when(x["ts"]))
+            repo.gc(cancel=self._cancelled)
+            self._ev("warn", f"Removed the version from {_when(x['ts'])} to make room ({why})")
+            lack, why = short()
+            if lack <= 0:
+                return
+        if after:
+            self._ev("warn", f"This backup is over its limit ({why}) and has no older unlocked versions left to remove.")
+        else:
+            self._ev("warn", f"Not much room: {why}, and up to {_size(need)} may be new"
+                             + (" (no older unlocked versions left to remove)" if snaps[1:] else "")
+                             + ". The backup continues and stops if the space runs out.")
 
     def _notify(self, msg: str) -> None:
         t = getattr(self.app, "tray", None)
@@ -871,6 +957,7 @@ class Runner:
             elif kind == "i":
                 todo_bytes += stt
         files_total = sum(1 for p in plan if p[2] in ("f", "i"))
+        self.svc._make_room(self.repo, todo_bytes, self.job)
         self.svc._progress(phase="Backing up", filesTotal=files_total, bytesTotal=todo_bytes, files=0, bytes=0)
         self.svc._ev("info", f"{files_total:,} files, {_size(todo_bytes)} new or changed to read")
         entries = []

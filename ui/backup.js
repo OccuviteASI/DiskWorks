@@ -64,18 +64,21 @@ function bkRenderJobs() {
     else if (!j.enabled) status = '<span class="pill pill-muted">Paused</span>';
     else if (s.lastError) status = `<span class="pill pill-bad" title="${esc(s.lastError)}">Last backup failed</span>`;
     else if (j.destAvailable === false) status = '<span class="pill pill-warn">Destination drive not connected</span>';
+    else if (s.lastCancel && s.lastCancel > (s.lastSuccess || 0)) status = '<span class="pill pill-warn" title="Skipped; the next scheduled backup continues where it stopped">Skipped</span>';
     else if (s.lastSuccess) status = '<span class="pill pill-good">Backed up</span>';
     else status = '<span class="pill pill-muted">Not backed up yet</span>';
     const lines = [];
     if (s.lastSuccess) lines.push(`Last backup ${relTime(s.lastSuccess)}`);
     if (s.versions) lines.push(`${s.versions} version${s.versions === 1 ? '' : 's'}${s.oldest ? ', oldest ' + new Date(s.oldest * 1000).toLocaleDateString() : ''}`);
-    if (j.enabled && j.nextDue) lines.push(j.nextDue <= Date.now() / 1000 ? (j.destAvailable === false ? 'Due — waiting for the drive' : 'Due now') : `Next ${relTime(j.nextDue)}`);
-    if (s.destSpace && s.destSpace.total) lines.push(`Destination: ${fmtDec(s.destSpace.free)} free of ${fmtDec(s.destSpace.total)}`);
+    if (j.enabled && j.nextDue && !running && !j.queued) lines.push(j.nextDue <= Date.now() / 1000 ? (j.destAvailable === false ? 'Due — waiting for the drive' : 'Due now')
+      : `${s.lastRun ? 'Next' : 'First backup'} ${relTime(j.nextDue)}`);
+    if (s.storeBytes != null) lines.push(`Uses ${fmtDec(s.storeBytes)}${j.maxBytes ? ' of its ' + fmtDec(j.maxBytes) + ' limit' : ''}`);
     return `<div class="bk-job${running ? ' on' : ''}" data-id="${esc(j.id)}">
       <div class="bk-job-main">
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
         <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.map(esc).join(' · ') : ''}</div>
+        ${bkSpaceBar(j)}
         ${s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
       </div>
       <div class="bk-job-btns">
@@ -85,6 +88,25 @@ function bkRenderJobs() {
         <button class="btn small" data-act="more" title="More">⋯</button>
       </div></div>`;
   }).join('');
+}
+
+/* the destination drive: this backup / other used / free, live for an attached drive, else from the last backup */
+function bkSpaceBar(j) {
+  const s = j.state || {};
+  let sp = j.liveSpace, live = true;
+  if (!sp && s.destSpace && s.destSpace.total && j.destAvailable !== false) { sp = { total: s.destSpace.total, free: s.destSpace.free, used: s.destSpace.total - s.destSpace.free }; live = false; }
+  if (!sp || !sp.total) return '';
+  const mine = Math.min(s.storeBytes || 0, sp.used), other = Math.max(0, sp.used - mine);
+  const pc = x => (100 * x / sp.total).toFixed(2) + '%';
+  const lowFree = sp.free / sp.total < 0.1;
+  return `<div class="bk-space" title="${live ? 'The destination drive now' : 'At the last backup'}">
+    <div class="bk-space-bar"><span class="mine" style="width:${pc(mine)}"></span><span class="other" style="width:${pc(other)}"></span></div>
+    <div class="bk-space-leg hint">
+      ${mine ? `<span><i class="sw mine"></i>This backup ${fmtDec(mine)}${j.maxBytes ? ' (limit ' + fmtDec(j.maxBytes) + ')' : ''}</span>` : ''}
+      <span><i class="sw other"></i>${mine ? 'Other' : 'Used'} ${fmtDec(other)}</span>
+      <span class="${lowFree ? 'warnish' : ''}"><i class="sw free"></i>Free ${fmtDec(sp.free)}</span>
+      <span>of ${fmtDec(sp.total)}${live ? '' : ' (at the last backup)'}</span>
+    </div></div>`;
 }
 
 $('#bkJobs').addEventListener('click', async e => {
@@ -132,13 +154,14 @@ function bkRenderState(st) {
   const rate = st.bytes / el;
   const eta = rate > 0 && st.bytesTotal > st.bytes ? (st.bytesTotal - st.bytes) / rate : null;
   $('#bkRunTitle').textContent = `${st.name || 'Backup'} — ${st.phase || ''}`;
+  $('#bkCancel').textContent = st.kind === 'backup' ? 'Skip this backup' : 'Cancel';
   $('#bkRunBar').style.width = pct.toFixed(1) + '%';
   $('#bkRunMsg').textContent = st.bytesTotal ? `${fmtDec(st.bytes)} of ${fmtDec(st.bytesTotal)} (${pct.toFixed(0)} %)` : (st.filesTotal ? `${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()}` : st.phase || '');
   const bits = [];
   if (st.filesTotal) bits.push(`${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()} files`);
   if (st.kind === 'backup') bits.push(`${fmtDec(st.uploaded || 0)} new data stored`);
   if (rate > 0 && st.bytes) bits.push(`${fmtDec(rate)}/s`);
-  if (eta) bits.push(`about ${eta < 90 ? Math.ceil(eta) + ' s' : Math.ceil(eta / 60) + ' min'} left`);
+  if (eta) bits.push(`about ${fmtDuration(eta)} left`);
   $('#bkRunInfo').textContent = bits.join(' · ');
   $('#bkRunCur').textContent = st.current || '';
 }
@@ -153,8 +176,21 @@ function bkRenderEvents(evs) {
     if (e.type === 'done' || e.type === 'error') { toast(e.msg, 6000); }
   }
   while (box.children.length > 60) box.lastChild.remove();
-  box.classList.toggle('hidden', !box.children.length);
+  bkLogPaint();
 }
+/* the backup log stays folded unless opened (remembered) */
+function bkLogPaint() {
+  const n = $('#bkEvents').children.length, open = !!S.settings.bkLogOpen;
+  $('#bkLogBox').classList.toggle('hidden', !n);
+  $('#bkEvents').classList.toggle('hidden', !open);
+  $('#bkLogArrow').textContent = open ? '▾' : '▸';
+  $('#bkLogCount').textContent = n ? `(${n})` : '';
+}
+$('#bkLogToggle').onclick = () => {
+  S.settings.bkLogOpen = !S.settings.bkLogOpen;
+  api('/api/settings', { patch: { bkLogOpen: S.settings.bkLogOpen } });
+  bkLogPaint();
+};
 
 async function bkPoll() {
   clearTimeout(BK.timer);
@@ -174,14 +210,18 @@ async function bkPoll() {
   BK.timer = setTimeout(bkPoll, r.state && r.state.running ? 1000 : visible ? 4000 : 15000);
 }
 function bkPollSoon() { clearTimeout(BK.timer); BK.timer = setTimeout(bkPoll, 300); setTimeout(bkLoad, 600); }
-$('#bkCancel').onclick = async () => { await api('/api/backup/cancel', {}); toast('Stopping… (the next backup continues where this one stopped)'); };
+$('#bkCancel').onclick = async () => {
+  const backup = BK.lastState && BK.lastState.kind === 'backup';
+  await api('/api/backup/cancel', {});
+  toast(backup ? 'Skipping this backup… the next scheduled one continues where it stopped.' : 'Stopping…', 5000);
+};
 
 /* --- destination form (job editor + Open a backup) -------------------------------------------------- */
 function destFormHtml(p) {
   return `<div class="seg-tabs" id="${p}Kind">${DEST_KINDS.map(([k, t]) => `<button type="button" data-k="${k}">${t}</button>`).join('')}</div>
   <div data-for="folder" class="dfields">
-    <div class="row"><input id="${p}Path" class="grow" placeholder="Folder, e.g. E:\\Backups or /media/me/Backup"><button type="button" class="btn" id="${p}Browse">Browse…</button></div>
-    <div class="chips" id="${p}Vols"></div>
+    <div class="bk-drives" id="${p}Vols"></div>
+    <div class="row"><input id="${p}Path" class="grow" placeholder="Folder, e.g. E:\\Backups or /media/me/Backup"><button type="button" class="btn" id="${p}Browse">Browse…</button>${p === 'bkD' ? `<button type="button" class="btn" id="${p}Format">Format a drive…</button>` : ''}</div>
     <p class="hint">Any folder: another drive, a USB drive (found again if its letter changes), a mapped network drive or \\\\server\\share, or the OneDrive / Dropbox / Google Drive folder on this computer (they upload it to the cloud).</p>
   </div>
   <div data-for="smb" class="dfields two">
@@ -217,10 +257,12 @@ function destFormHtml(p) {
 function destFormWire(p, onKind) {
   const kindBox = $('#' + p + 'Kind');
   kindBox.onclick = e => { const b = e.target.closest('button'); if (b) { destSetKind(p, b.dataset.k); onKind && onKind(b.dataset.k); } };
+  $('#' + p + 'Path').addEventListener('input', () => destDrives(p));
+  if ($('#' + p + 'Format')) $('#' + p + 'Format').onclick = () => bkFormatOpen();
   $('#' + p + 'Browse').onclick = async () => {
     const r = await api('/api/backup/pick', { what: 'folder' });
     if (r.browser) toast('Type the folder path (the browser cannot open a folder picker)', 5000);
-    else if (r.path) $('#' + p + 'Path').value = r.path;
+    else if (r.path) { $('#' + p + 'Path').value = r.path; destDrives(p); }
   };
   $('#' + p + 'S3Prov').onchange = e => {
     const pv = S3_PROVIDERS.find(x => x[0] === e.target.value);
@@ -264,13 +306,27 @@ function destFill(p, d, hasSecret) {
   v('S3Prov', d.provider || 'aws'); v('S3Region', d.region || ''); v('S3Endpoint', d.endpoint || ''); v('S3Bucket', d.bucket); v('S3Prefix', d.prefix); v('S3Access', d.accessKey); v('S3Secret', '');
   if (d.kind !== 's3' || !d.endpoint) $('#' + p + 'S3Prov').dispatchEvent(new Event('change'));
   $('#' + p + 'TestMsg').textContent = '';
-  const vols = (BK.ov && BK.ov.volumes || []).filter(x => !x.system);
-  $('#' + p + 'Vols').innerHTML = vols.map(x => `<button type="button" class="chip" data-root="${esc(x.root)}" title="${esc(x.disk || '')}">${esc(x.root)}${x.label ? ' ' + esc(x.label) : ''}${x.free != null ? ' · ' + fmtDec(x.free) + ' free' : ''}${x.removable ? ' · USB' : ''}</button>`).join('');
-  $('#' + p + 'Vols').onclick = e => {
-    const b = e.target.closest('.chip'); if (!b) return;
+  destDrives(p);
+}
+
+/* one button per mounted external drive; the chosen one is highlighted */
+function destDrives(p) {
+  const vols = (BK.ov && BK.ov.volumes || []).filter(x => x.removable && !x.system);
+  const box = $('#' + p + 'Vols');
+  const cur = $('#' + p + 'Path').value.toLowerCase();
+  const under = r => { const rr = r.toLowerCase().replace(/[\\/]+$/, ''); return cur === rr || cur.startsWith(rr + '\\') || cur.startsWith(rr + '/'); };
+  box.innerHTML = vols.length ? vols.map(x => {
+    const used = x.size && x.free != null ? Math.max(0, Math.min(100, 100 * (x.size - x.free) / x.size)) : null;
+    return `<button type="button" class="bk-drive${cur && under(x.root) ? ' on' : ''}" data-root="${esc(x.root)}" title="${esc((x.disk || '') + ' ' + (x.fs || ''))}">
+      <span class="bk-drive-ico">🖴</span>
+      <span class="grow"><b>${esc(x.label || 'USB drive')}</b><span class="hint">${esc(x.root)}${x.fs ? ' · ' + esc(String(x.fs).toUpperCase()) : ''}</span>
+      ${used != null ? `<span class="bk-drive-bar"><span style="width:${used.toFixed(0)}%"></span></span><span class="hint">${fmtDec(x.free)} free of ${fmtDec(x.size)}</span>` : ''}</span></button>`;
+  }).join('') : '<p class="hint">No external drive is connected. Plug one in, or choose any folder below.</p>';
+  box.onclick = e => {
+    const b = e.target.closest('.bk-drive'); if (!b) return;
     $('#' + p + 'Path').value = b.dataset.root.replace(/[\\/]$/, '') + (b.dataset.root.includes('\\') ? '\\Backups' : '/Backups');
-    const v = vols.find(x => x.root === b.dataset.root);
-    if (v && v.removable && p === 'bkD') $('#bkEdConnect').checked = true;     // a USB drive: back up when it is plugged in
+    if (p === 'bkD') { $('#bkEdConnect').checked = true; bkEdSync(); }     // an external drive: back up when it is plugged in
+    destDrives(p);
   };
 }
 
@@ -284,13 +340,18 @@ function destRead(p) {
 }
 
 /* --- job editor ------------------------------------------------------------------------------------ */
+/* Time Machine's behaviour: hourly, and when the drive is connected; every backup for 24 hours, daily ones
+   for a month, weekly ones for as long as there is room (the oldest go when the drive is full). */
+const BK_TM = { schedule: { freq: 'hourly', every: 1, at: '12:00', day: 0, onConnect: true },
+                retention: { hours: 24, days: 30, weeks: -1, months: 0, maxVersions: 0 }, thinWhenFull: true, verify: true, notify: true };
+
 function bkEdit(j) {
   const ov = BK.ov || {};
   BK.edit = j ? JSON.parse(JSON.stringify(j)) : {
-    name: '', sources: [], dest: { kind: 'folder' }, schedule: { freq: 'daily', at: '12:00', day: 0, every: 1, onConnect: false },
-    retention: { hours: 24, days: 30, weeks: 52, months: 0, maxVersions: 0 }, encrypt: false, verify: true, notify: true, enabled: true,
-    excludes: (ov.excludes || []).slice(),
+    name: '', sources: [], dest: { kind: 'folder' }, schedule: { ...BK_TM.schedule }, retention: { ...BK_TM.retention },
+    thinWhenFull: true, encrypt: false, verify: true, notify: true, enabled: true, excludes: (ov.excludes || []).slice(),
   };
+  $('#bkEdAdv').classList.add('hidden'); $('#bkEdAdvBtn').textContent = 'Advanced ▸';
   const e = BK.edit;
   $('#bkEdTitle').textContent = j ? `Edit “${j.name}”` : 'New backup';
   $('#bkEdName').value = e.name;
@@ -301,7 +362,10 @@ function bkEdit(j) {
   $('#bkEdDay').value = e.schedule.day || 0;
   $('#bkEdConnect').checked = !!e.schedule.onConnect;
   const R = e.retention || {};
-  $('#bkEdHours').value = R.hours ?? 24; $('#bkEdDays').value = R.days ?? 30; $('#bkEdWeeks').value = R.weeks ?? 52;
+  $('#bkEdHours').value = R.hours ?? 24; $('#bkEdDays').value = R.days ?? 30;
+  $('#bkEdWeeks').value = [...$('#bkEdWeeks').options].some(o => +o.value === +(R.weeks ?? -1)) ? String(R.weeks ?? -1) : '52';
+  $('#bkEdFull').checked = e.thinWhenFull !== false;
+  $('#bkEdMaxGB').value = e.maxBytes ? +(e.maxBytes / 1e9).toFixed(1) : '';
   $('#bkEdMonths').value = String(R.months ?? 0); $('#bkEdMax').value = R.maxVersions || '';
   $('#bkEdEncrypt').checked = !!e.encrypt;
   $('#bkEdEncrypt').disabled = !!(j && j.state && j.state.versions) || !ov.crypto;
@@ -325,8 +389,73 @@ function bkEdSync() {
   $('#bkEdPwBox').classList.toggle('hidden', !$('#bkEdEncrypt').checked);
   const hasImg = BK.edit && BK.edit.sources.some(s => s.type === 'image');
   $('#bkEdImgNote').classList.toggle('hidden', !hasImg);
+  $('#bkEdMonthsBox').classList.toggle('hidden', $('#bkEdWeeks').value === '-1');
+  bkSummary();
 }
-['#bkEdFreq', '#bkEdEncrypt'].forEach(s => $(s).addEventListener('change', bkEdSync));
+['#bkEdFreq', '#bkEdEncrypt', '#bkEdWeeks', '#bkEdConnect', '#bkEdFull', '#bkEdMonths', '#bkEdDay', '#bkEdAt'].forEach(s => $(s).addEventListener('change', bkEdSync));
+['#bkEdHours', '#bkEdDays', '#bkEdMax', '#bkEdMaxGB'].forEach(s => $(s).addEventListener('input', bkEdSync));
+
+function bkEdForm() {
+  const f = $('#bkEdFreq').value;
+  return {
+    schedule: { freq: f.startsWith('hourly') ? 'hourly' : f, every: f.startsWith('hourly') ? +f.split(':')[1] : 1, at: $('#bkEdAt').value || '12:00',
+                day: +$('#bkEdDay').value, onConnect: $('#bkEdConnect').checked },
+    retention: { hours: +$('#bkEdHours').value || 0, days: +$('#bkEdDays').value || 0, weeks: +$('#bkEdWeeks').value,
+                 months: $('#bkEdWeeks').value === '-1' ? 0 : +$('#bkEdMonths').value, maxVersions: +$('#bkEdMax').value || 0 },
+    thinWhenFull: $('#bkEdFull').checked,
+    maxBytes: Math.round((+$('#bkEdMaxGB').value || 0) * 1e9),
+  };
+}
+
+/* the one-line description under "How it runs" */
+function bkSummary() {
+  const x = bkEdForm(), sc = x.schedule, R = x.retention;
+  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const folder = ($('#bkDKind').dataset.kind || 'folder') === 'folder';
+  let when = sc.freq === 'hourly' ? (sc.every === 1 ? 'Every hour' : `Every ${sc.every} hours`)
+    : sc.freq === 'daily' ? `Every day at ${sc.at}` : sc.freq === 'weekly' ? `Every ${days[sc.day]} at ${sc.at}` : 'Only when you click Back up now';
+  if (folder && sc.onConnect) when += sc.freq === 'manual' ? ', or when the drive is connected' : ', and when the drive is connected';
+  const keep = [];
+  if (R.hours) keep.push(`every backup for ${R.hours === 24 ? '24 hours' : R.hours + ' hours'}`);
+  if (R.days) keep.push(`daily ones for ${R.days === 30 ? 'a month' : R.days + ' days'}`);
+  if (R.weeks === -1) keep.push('weekly ones for as long as there is room');
+  else if (R.weeks) keep.push(`weekly ones for ${R.weeks === 52 ? 'a year' : R.weeks + ' weeks'}`);
+  if (R.weeks !== -1 && R.months) keep.push(R.months === -1 ? 'monthly ones forever' : `monthly ones for ${R.months} months`);
+  let txt = `${when}. Keeps ${keep.length ? keep.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'only the newest backup'}`;
+  if (R.maxVersions) txt += ` (at most ${R.maxVersions})`;
+  txt += '.';
+  if (x.maxBytes) txt += ` Uses at most ${fmtDec(x.maxBytes)} on the destination.`;
+  if (x.thinWhenFull) txt += ' When the drive is full, the oldest go first.';
+  if ($('#bkEdEncrypt').checked) txt += ' Encrypted.';
+  $('#bkEdSummary').textContent = txt;
+  const T = BK_TM, same = sc.freq === T.schedule.freq && sc.every === T.schedule.every && (!folder || sc.onConnect === T.schedule.onConnect)
+    && R.hours === T.retention.hours && R.days === T.retention.days && R.weeks === T.retention.weeks && R.maxVersions === 0 && x.thinWhenFull && !x.maxBytes;
+  $('#bkEdCustom').classList.toggle('hidden', same);
+}
+
+$('#bkEdAdvBtn').onclick = () => {
+  const adv = $('#bkEdAdv'); adv.classList.toggle('hidden');
+  $('#bkEdAdvBtn').textContent = adv.classList.contains('hidden') ? 'Advanced ▸' : 'Advanced ▾';
+};
+$('#bkEdReset').onclick = () => {
+  const T = BK_TM;
+  $('#bkEdFreq').value = 'hourly:1'; $('#bkEdConnect').checked = true;
+  $('#bkEdHours').value = T.retention.hours; $('#bkEdDays').value = T.retention.days; $('#bkEdWeeks').value = '-1';
+  $('#bkEdMonths').value = '0'; $('#bkEdMax').value = ''; $('#bkEdFull').checked = true; $('#bkEdMaxGB').value = '';
+  $('#bkEdVerify').checked = true; $('#bkEdNotify').checked = true;
+  bkEdSync(); toast('Time Machine settings');
+};
+
+function bkAutoName(e, dest) {
+  const src = e.sources[0];
+  const what = !src ? 'Backup' : src.type === 'image' ? (src.label || 'Drive image') : (src.label || src.path.split(/[\\/]/).filter(Boolean).pop() || src.path);
+  let where = '';
+  if (dest.kind === 'folder') {
+    const v = (BK.ov.volumes || []).find(x => x.removable && dest.path.toLowerCase().startsWith(x.root.toLowerCase()));
+    where = v ? (v.label || v.root) : (dest.path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || dest.path);
+  } else where = dest.kind === 'smb' ? (dest.share || dest.server) : dest.kind === 'sftp' ? dest.host : (dest.bucket || 'cloud');
+  return `${what}${e.sources.length > 1 ? ' and more' : ''} → ${where}`.slice(0, 60);
+}
 
 function bkRenderSources() {
   const e = BK.edit;
@@ -348,7 +477,6 @@ function bkAddPath(path, label) {
   const e = BK.edit;
   if (e.sources.some(s => s.type === 'path' && s.path === path)) return;
   e.sources.push({ type: 'path', path, label: label || '' });
-  if (!e.name) { e.name = label || path.split(/[\\/]/).filter(Boolean).pop() || path; $('#bkEdName').value = e.name; }
   bkRenderSources();
 }
 $('#bkEdSources').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { BK.edit.sources.splice(+b.dataset.rm, 1); bkRenderSources(); } });
@@ -365,20 +493,17 @@ $('#bkEdImg').onchange = e => {
   if (d.system && !p) toast('Backing up the drive Windows / the system runs from works, but files that change while it is read may be inconsistent; prefer backing up its files.', 8000);
   BK.edit.sources.push({ type: 'image', disk: d.id, serial: d.serial, model: d.model, size: p ? p.size : d.size, number: d.number,
                          partNumber: p ? p.number : null, label: p ? `${d.name} partition ${p.number}${p.label ? ' ' + p.label : ''}` : `${d.name} ${d.model || ''}`.trim() });
-  if (!BK.edit.name) { BK.edit.name = BK.edit.sources.at(-1).label; $('#bkEdName').value = BK.edit.name; }
   bkRenderSources();
 };
 
 $('#bkEdSave').onclick = async () => {
   const e = BK.edit;
-  e.name = $('#bkEdName').value.trim();
   const d = destRead('bkD');
   e.dest = d.dest;
-  const f = $('#bkEdFreq').value;
-  e.schedule = { freq: f.startsWith('hourly') ? 'hourly' : f, every: f.startsWith('hourly') ? +f.split(':')[1] : 1, at: $('#bkEdAt').value || '12:00',
-                 day: +$('#bkEdDay').value, onConnect: $('#bkEdConnect').checked && d.dest.kind === 'folder' };
-  e.retention = { hours: +$('#bkEdHours').value || 0, days: +$('#bkEdDays').value || 0, weeks: +$('#bkEdWeeks').value || 0,
-                  months: +$('#bkEdMonths').value, maxVersions: +$('#bkEdMax').value || 0 };
+  e.name = $('#bkEdName').value.trim() || bkAutoName(e, d.dest);
+  const x = bkEdForm();
+  e.schedule = { ...x.schedule, onConnect: x.schedule.onConnect && d.dest.kind === 'folder' };
+  e.retention = x.retention; e.thinWhenFull = x.thinWhenFull; e.maxBytes = x.maxBytes;
   e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked;
   e.excludes = $('#bkEdExcl').value.split('\n').map(x => x.trim()).filter(Boolean);
   const err = m => { $('#bkEdErr').textContent = m; $('#bkEdErr').classList.remove('hidden'); };
@@ -393,9 +518,8 @@ $('#bkEdSave').onclick = async () => {
   btn.disabled = false;
   if (r.error) return err(r.error);
   closeDlg('#dlgBackup');
-  toast(e.id ? 'Backup saved' : 'Backup created');
+  toast(e.id ? 'Backup saved' : (e.schedule.freq === 'manual' ? 'Backup created' : 'Backup created. The first backup starts in 3 minutes (or click Back up now).'), 6000);
   await bkLoad();
-  if (!e.id && confirm(`Back up “${r.job.name}” now?`)) { await api('/api/backup/run', { id: r.job.id }); bkPollSoon(); }
 };
 
 /* --- restore -------------------------------------------------------------------------------------------- */
@@ -541,6 +665,79 @@ function bkSub(d, n) {
   else d.path = [d.path, n].filter(Boolean).join('/');
   return d;
 }
+
+/* --- format a drive for backups (the Disks tab's engine: plan, typed confirmation, apply) ------------------ */
+const BK_FS = { win32: [['ntfs', 'NTFS (recommended on Windows)'], ['exfat', 'exFAT (also readable on a Mac and Linux)']],
+                linux: [['ext4', 'ext4 (recommended on Linux)'], ['exfat', 'exFAT (also readable on Windows and a Mac)'], ['ntfs', 'NTFS']],
+                darwin: [['apfs', 'APFS (recommended on a Mac)'], ['exfat', 'exFAT (also readable on Windows and Linux)']] };
+async function bkFormatOpen() {
+  const inv = await api('/api/inventory');
+  if (inv.error) { toast(inv.error, 6000); return; }
+  BK.fmInv = inv;
+  const disks = (inv.disks || []).filter(d => !d.system && !d.boot && !d.readonly && !d.offline);
+  const ext = d => d.removable || d.hotplug || d.bus === 'USB';
+  disks.sort((a, b) => ext(b) - ext(a));
+  $('#bkFmDisk').innerHTML = disks.length ? disks.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${esc(d.model || '')} · ${fmtDec(d.size)}${ext(d) ? ' · external' : ''}${(d.partitions || []).filter(p => p.label).length ? ' · ' + esc(d.partitions.filter(p => p.label).map(p => p.label).join(', ')) : ''}</option>`).join('')
+    : '<option value="">No drive that can be erased is connected</option>';
+  const plat = (S.status && S.status.platform) || 'win32';
+  $('#bkFmFs').innerHTML = (BK_FS[plat] || BK_FS.win32).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  $('#bkFmFsHint').textContent = 'The first choice suits backups made on this computer; exFAT if the drive also moves between Windows, Mac and Linux computers.';
+  $('#bkFmErr').classList.add('hidden'); $('#bkFmProg').classList.add('hidden'); $('#bkFmGo').disabled = !disks.length;
+  openDlg('#dlgBkFormat');
+}
+$('#bkFmGo').onclick = async () => {
+  const err = m => { $('#bkFmErr').textContent = m; $('#bkFmErr').classList.remove('hidden'); };
+  $('#bkFmErr').classList.add('hidden');
+  const disk = (BK.fmInv.disks || []).find(d => d.id === $('#bkFmDisk').value); if (!disk) return;
+  const fs = $('#bkFmFs').value, label = ($('#bkFmLabel').value.trim() || 'Backups').slice(0, 11);
+  if (S.status?.helper?.state !== 'ready') {
+    toast('Formatting needs administrator rights: approve the prompt.', 5000);
+    const ok = await unlockAndWait(); if (!ok) return err('Formatting needs administrator rights (Unlock).');
+  }
+  const inv = await api('/api/inventory?refresh=1');
+  const ops = [{ op: 'table', disk: disk.id, table: 'gpt' }, { op: 'create', disk: disk.id, fs, label, letter: 'auto', quick: true }];
+  const plan = await api('/api/ops/plan', { ops, hash: inv.hash });
+  if (plan.error || (plan.errors && plan.errors.length)) return err(plan.error || plan.errors[0].message);
+  const parts = (disk.partitions || []).map(p => (p.label || p.letter || p.fs || 'partition')).join(', ');
+  const confirmed = await confirmTyped('Erase this drive?', `<p>Everything on <b>${esc(disk.name)} (${esc(disk.model || '')}, ${fmtDec(disk.size)})</b> will be deleted${parts ? ' — ' + esc(parts) : ''}. It becomes one ${esc(fs.toUpperCase())} drive named “${esc(label)}”.</p>`, disk.model || disk.name, 'Erase and format');
+  if (!confirmed) return;
+  const r = await api('/api/ops/apply', { ops, hash: inv.hash, confirm: true });
+  if (r.error) return err(r.error);
+  $('#bkFmGo').disabled = true; $('#bkFmProg').classList.remove('hidden');
+  let since = 0, done = null;
+  while (!done) {
+    await new Promise(res => setTimeout(res, 700));
+    const ev = await api('/api/ops/events?since=' + since);
+    for (const e of ev.events || []) {
+      since = e.seq;
+      if (e.type === 'step' && e.state === 'run') $('#bkFmMsg').textContent = e.title;
+      if (e.type === 'step' && e.state === 'fail') err(e.message || 'A step failed.');
+      if (e.type === 'done') done = e;
+    }
+    const st = ev.state || {}; const n = (st.steps || []).filter(x => x.state === 'done').length;
+    $('#bkFmBar').style.width = (st.steps && st.steps.length ? 100 * n / st.steps.length : 10) + '%';
+  }
+  $('#bkFmGo').disabled = false;
+  if (!done.ok) { $('#bkFmMsg').textContent = 'Stopped'; return; }
+  $('#bkFmMsg').textContent = 'Formatted. Waiting for the drive to appear…';
+  // pick the new drive as the destination once it is mounted (Windows gives it a letter; Linux / macOS mount it)
+  for (let i = 0; i < 30; i++) {
+    await api('/api/inventory?refresh=1');
+    await new Promise(res => setTimeout(res, 1500));
+    await bkLoad();
+    const v = (BK.ov.volumes || []).find(x => x.label === label && x.disk === disk.name);
+    if (v) {
+      closeDlg('#dlgBkFormat');
+      destSetKind('bkD', 'folder');
+      $('#bkDPath').value = v.root.replace(/[\\/]$/, '') + (v.root.includes('\\') ? '\\Backups' : '/Backups');
+      $('#bkEdConnect').checked = true;
+      destDrives('bkD'); bkEdSync();
+      toast(`${label} is ready and chosen as the destination`, 5000);
+      return;
+    }
+  }
+  $('#bkFmMsg').textContent = 'Formatted. The drive is not mounted yet: open it in your file manager, then choose it here.';
+};
 
 /* --- wiring ---------------------------------------------------------------------------------------------- */
 $('#bkDForm').innerHTML = destFormHtml('bkD');

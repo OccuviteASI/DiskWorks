@@ -4,6 +4,31 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.1 - 2026-12-03
+
+- **Simpler backup setup.** A new backup asks only what to back up and where to. It runs like Time
+  Machine: every hour and whenever the drive is connected, keeping every backup for 24 hours, daily
+  ones for a month and weekly ones for as long as there is room; when the drive is full the oldest
+  go first. A one-line summary says so; **Advanced ▸** opens schedule, versions, encryption, verify,
+  skip list, drive images and the name (made up from source and destination if left empty), with
+  *Reset to Time Machine settings*; a *custom* tag shows when anything differs.
+- **The first backup starts by itself three minutes after you save** a new backup (no question
+  asked); *Back up now* starts it at once.
+- **A button for each external drive** under *To*, with its name, letter and free space; picking
+  one also turns on "back up when the drive is connected".
+- **Format a drive…** erases a drive and makes it one NTFS / exFAT (Windows), ext4 / exFAT / NTFS
+  (Linux) or APFS / exFAT (Mac) volume named *Backups*, with the Disks tab's typed confirmation, and
+  chooses it as the destination once it appears.
+- **Storage limit:** *Use at most … GB on the destination* (Advanced). The oldest versions are
+  removed to stay under it; locked versions and the newest are kept.
+- **Destination space bar** on each backup: this backup, other used space and free space of the
+  destination drive (live when the drive is attached; network and cloud: as at the last backup).
+- **Skip instead of Cancel:** *Skip this backup* stops the running backup and waits for the next
+  scheduled time (it used to start again straight away when the drive was connected); the card
+  shows *Skipped*.
+- Time left is shown as `1h 23m` once it is over an hour (backups and the Image tab).
+- The backup log is folded away under *Backup log ▸* unless you open it.
+
 ## 0.8.0 - 2026-12-03
 
 - **DiskWorks can now be installed on Windows.** `DiskWorks-<version>-win64-setup.exe` installs it

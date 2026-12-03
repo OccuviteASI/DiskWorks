@@ -509,3 +509,25 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-ret label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bk-ret select, .bk-ret input { width: auto !important; }
 .dlg-foot .fld { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.bk-sum { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); }
+.bk-sum .hint { margin-top: 3px; }
+.bk-adv { border-left: 3px solid var(--accent-soft); padding-left: 14px; margin-top: 8px; }
+.bk-ed select.auto, .bk-ed .row select { width: auto !important; }
+.bk-drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.bk-drive { display: flex; gap: 10px; align-items: flex-start; text-align: left; font: inherit; color: var(--text); background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.bk-drive:hover { border-color: var(--accent); }
+.bk-drive.on { border-color: var(--accent); background: var(--accent-soft); }
+.bk-drive b { display: block; font-size: 14px; } .bk-drive .hint { display: block; font-size: 12px; }
+.bk-drive-ico { font-size: 26px; line-height: 1; }
+.bk-drive-bar { display: block; height: 5px; border-radius: 3px; background: var(--line); margin: 5px 0 3px; overflow: hidden; }
+.bk-drive-bar span { display: block; height: 100%; background: var(--accent-grad); }
+.bk-space { margin-top: 4px; max-width: 620px; }
+.bk-space-bar { display: flex; height: 10px; border-radius: 6px; background: var(--good-soft); overflow: hidden; border: 1px solid var(--line); }
+.bk-space-bar .mine { background: var(--accent-grad); } .bk-space-bar .other { background: var(--soft); opacity: .55; }
+.bk-space-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 12px; }
+.bk-space-leg .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+.bk-space-leg .sw.mine { background: var(--accent); } .bk-space-leg .sw.other { background: var(--soft); opacity: .55; } .bk-space-leg .sw.free { background: var(--good-soft); border: 1px solid var(--line); }
+.bk-logbox { padding: 10px 16px; }
+.bk-logtoggle { font: inherit; font-weight: 600; font-size: 13.5px; color: var(--muted); background: none; border: none; padding: 2px 0; cursor: pointer; }
+.bk-logtoggle:hover { color: var(--accent); }
+.bk-logbox .bk-events { margin-top: 8px; }

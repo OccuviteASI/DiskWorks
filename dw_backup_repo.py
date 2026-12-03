@@ -287,6 +287,10 @@ class Repo:
         self.dest.delete(f"snapshots/{sid}.info")
         self.dest.delete(f"snapshots/{sid}.pin")
 
+    def usage(self) -> int:
+        """Bytes this backup takes at the destination (its data and its version lists)."""
+        return self.dest.usage("objects") + self.dest.usage("snapshots")
+
     # -- writer lock ------------------------------------------------------------------------------------
     def lock(self, what: str) -> None:
         me = {"host": socket.gethostname(), "pid": os.getpid(), "time": time.time(), "what": what,
@@ -422,7 +426,7 @@ def retention_plan(snaps: list[dict], policy: dict, now: float | None = None) ->
     """Time Machine style thinning.  snaps: [{id, ts, pinned}].  policy:
          hours  - keep every version for this many hours               (default 24)
          days   - one per day for this many days                       (default 30)
-         weeks  - one per week for this many weeks                     (default 52)
+         weeks  - one per week for this many weeks; -1 = forever       (default 52; Time Machine: forever)
          months - one per month for this many months; -1 = forever     (default 0)
          maxVersions - never more than this many (0 = no limit; locked versions do not count)
        The newest version and locked ones are always kept.  Returns (keep_ids, delete_ids)."""
@@ -435,7 +439,8 @@ def retention_plan(snaps: list[dict], policy: dict, now: float | None = None) ->
     keep |= {x["id"] for x in s if now - x["ts"] <= hours}
     tiers = [
         (int(policy.get("days", 30)) * 86400, lambda t: time.strftime("%Y-%m-%d", time.localtime(t))),
-        (int(policy.get("weeks", 52)) * 7 * 86400, lambda t: "%d-%02d" % _dt.date.fromtimestamp(t).isocalendar()[:2]),
+        (10**12 if int(policy.get("weeks", 52)) < 0 else int(policy.get("weeks", 52)) * 7 * 86400,
+         lambda t: "%d-%02d" % _dt.date.fromtimestamp(t).isocalendar()[:2]),
     ]
     months = int(policy.get("months", 0))
     if months:

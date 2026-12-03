@@ -55,6 +55,10 @@ check(len(keep3) == 11, f"max versions 10 (+1 locked) -> {len(keep3)}")
 keep4, _ = br.retention_plan(snaps, {"hours": 0, "days": 0, "weeks": 0, "months": -1}, now)
 check(len(keep4) == 6, f"monthly forever: one per month + the locked one ({len(keep4)})")
 
+keep5, _ = br.retention_plan(snaps, {"hours": 24, "days": 30, "weeks": -1}, now)
+weeks = {"%d-%02d" % dt.date.fromtimestamp(x["ts"]).isocalendar()[:2] for x in snaps}
+check(len([k for k in keep5 if int(k[1:]) > 24 * 40]) >= 10 and len(keep5) <= 25 + 31 + len(weeks) + 1, f"Time Machine: weekly forever ({len(keep5)} kept)")
+
 # -- exclusions --------------------------------------------------------------------------------------------------
 ex = br.Excluder(["*.tmp", "node_modules", "Videos/*.mkv", "# comment"])
 check(ex("a/b/x.tmp", "x.tmp") and ex("p/node_modules", "node_modules") and ex("Videos/a.mkv", "a.mkv"), "exclusions match")
@@ -74,6 +78,12 @@ j = {"created": base, "schedule": {"freq": "weekly", "at": "09:30", "day": 0}, "
 due = B.next_due(j)
 check(time.localtime(due).tm_wday == 0 and time.strftime("%H:%M", time.localtime(due)) == "09:30", "weekly: Monday 09:30")
 check(B.next_due({"schedule": {"freq": "manual"}}) is None, "manual never due")
+jc = {"created": base, "firstRunAt": base + 180, "schedule": {"freq": "hourly", "every": 1}, "state": {"lastRun": base + 200, "lastCancel": base + 300}}
+check(B.next_due(jc) == base + 300 + 3600 - 60, "cancelled first backup: not again until the next hour")
+jc["state"].update({"lastSuccess": base - 7200})
+check(B.next_due(jc) == base + 300 + 3600 - 60, "cancelled later backup: not again until the next hour")
+check(B.next_due({"created": base, "firstRunAt": base + 180, "schedule": {"freq": "weekly"}, "state": {}}) == base + 180, "a new job's first backup: 3 minutes after it is made")
+check(B.next_due({"created": base, "firstRunAt": base + 180, "schedule": {"freq": "manual"}, "state": {}}) is None, "... unless it is manual")
 
 
 # -- the same chunk from many upload threads at once (duplicate files; Windows refused the second replace) ----
@@ -236,6 +246,19 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
         svc.enqueue({"kind": "check", "handle": handle, "full": True})
         ev = wait(svc)
         check("healthy" in ev[-1], f"[{tag}] full check ({ev[-1]})")
+        if dest.get("kind") == "folder" and not encrypt:
+            # storage limit: far below what the backup needs -> every old unlocked version goes, the newest and locked stay
+            with open(os.path.join(src, "docs", "a.txt"), "a") as f:
+                f.write(" more")
+            svc.job(jid)["maxBytes"] = 1
+            svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+            ev = wait(svc)
+            left = svc.versions(handle, True)["versions"]
+            check(len(left) == 2 and left[1]["pinned"] and any("limit" in m for m in ev), f"[{tag}] storage limit: oldest removed, newest + locked kept ({len(left)})")
+            st = svc.job(jid)["state"]
+            check(st.get("storeBytes", 0) > 0, f"[{tag}] measured size {st.get('storeBytes')}")
+            svc.job(jid)["maxBytes"] = 0
+            vs = left
         if encrypt:
             # wrong password, and the right one, through Open a backup
             store = bd.sub(dest if dest.get("kind") != "folder" else dest, svc.job(jid)["store"])

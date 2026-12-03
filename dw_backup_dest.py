@@ -125,6 +125,7 @@ class Dest:
     def delete(self, rel: str) -> None: raise NotImplementedError
     def walk(self, prefix: str) -> list[str]: raise NotImplementedError
     def listdirs(self, rel: str = "") -> list[str]: return []     # sub-folder names (Open a backup)
+    def usage(self, prefix: str) -> int: raise NotImplementedError   # bytes stored under prefix
     def space(self): return None
     def close(self) -> None: pass
 
@@ -215,6 +216,16 @@ class FolderDest(Dest):
             return sorted(e.name for e in os.scandir(base) if e.is_dir())
         except OSError:
             return []
+
+    def usage(self, prefix):
+        total = 0
+        for dp, _dn, fn in os.walk(self._p(prefix)):
+            for n in fn:
+                try:
+                    total += os.path.getsize(os.path.join(dp, n))
+                except OSError:
+                    pass
+        return total
 
     def space(self):
         import shutil
@@ -325,6 +336,21 @@ class SmbDest(Dest):
             return sorted(e.name for e in self.smb.scandir(base) if e.is_dir())
         except Exception:
             return []
+
+    def usage(self, prefix):
+        total, stack = 0, [self._p(prefix)]
+        while stack:
+            d = stack.pop()
+            try:
+                for e in self.smb.scandir(d):
+                    if e.is_dir():
+                        stack.append(d + "\\" + e.name)
+                    else:
+                        total += e.stat().st_size
+            except Exception as ex:
+                if not _smb_missing(ex):
+                    raise
+        return total
 
     def space(self):
         try:
@@ -508,6 +534,23 @@ class SftpDest(Dest):
                 elif not a.filename.endswith(".part"):
                     out.append(posixpath.relpath(full, self.root) if self.root else full)
         return out
+
+    def usage(self, prefix):
+        import stat as st
+        s = self.sftp()
+        total, stack = 0, [self._p(prefix)]
+        while stack:
+            d = stack.pop()
+            try:
+                items = s.listdir_attr(d)
+            except FileNotFoundError:
+                continue
+            for a in items:
+                if st.S_ISDIR(a.st_mode or 0):
+                    stack.append(posixpath.join(d, a.filename))
+                else:
+                    total += a.st_size or 0
+        return total
 
     def listdirs(self, rel=""):
         import stat as st
@@ -722,6 +765,12 @@ class S3Dest(Dest):
             raise RuntimeError("Delete failed: " + self._err(code, body))
 
     def walk(self, prefix):
+        return [k for k, _ in self._list(prefix)]
+
+    def usage(self, prefix):
+        return sum(n for _, n in self._list(prefix))
+
+    def _list(self, prefix):
         pre = self._key(prefix) + "/"
         out, token = [], None
         ns = "{http://s3.amazonaws.com/doc/2006-03-01/}"
@@ -737,7 +786,7 @@ class S3Dest(Dest):
             for c in root.iter(ns + "Contents"):
                 k = c.findtext(ns + "Key") or ""
                 rel = k[len(self.prefix) + 1:] if self.prefix else k
-                out.append(rel)
+                out.append((rel, int(c.findtext(ns + "Size") or 0)))
             if (root.findtext(ns + "IsTruncated") or "false") == "true":
                 token = root.findtext(ns + "NextContinuationToken")
                 if not token:
