@@ -78,7 +78,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\DiskWorks.exe"; Description: "Open DiskWorks now"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\DiskWorks.exe"; Flags: nowait; Check: IsUpdate and not NoRelaunch
+Filename: "{app}\DiskWorks.exe"; Parameters: "{code:RelaunchParams}"; Flags: nowait; Check: IsUpdate and not NoRelaunch
 
 [Code]
 const
@@ -95,6 +95,15 @@ function CloseHandle(hObject: THandle): BOOL;
 function IsUpdate: Boolean;
 begin
   Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ an automatic update (/TRAY=1) starts DiskWorks again hidden in the tray, where it was }
+function RelaunchParams(Param: String): String;
+begin
+  if ExpandConstant('{param:TRAY|0}') = '1' then
+    Result := '--tray'
+  else
+    Result := '';
 end;
 
 function NoRelaunch: Boolean;

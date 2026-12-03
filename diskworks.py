@@ -27,7 +27,7 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
@@ -316,6 +316,9 @@ class App:
         if t.start():
             t.set_title(f"{APP_NAME} {VERSION}")
             self.info("Tray icon ready")
+            if getattr(self, "start_hidden", False) and self.settings.get("updatedFrom"):
+                # an automatic update restarted DiskWorks in the tray: say so (What's new waits in the window)
+                threading.Timer(4.0, lambda: t.notify(f"DiskWorks was updated to {VERSION}. Open it to see what's new.")).start()
         else:
             self.info(f"No tray icon: {t.why}")
             if self.hidden:

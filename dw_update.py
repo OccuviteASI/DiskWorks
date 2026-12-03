@@ -328,6 +328,7 @@ class Updater:
         tray = app.tray
         return {**s,
                 "updateCheck": app.settings.get("updateCheck", True) is not False,
+                "updateInstall": bool(app.settings.get("updateInstall")),
                 "windowed": app.windowed, "tray": app.tray_ok(), "trayMenu": bool(tray and tray.has_menu),
                 "trayWhy": tray.why if tray else "", "trayMinimize": app.settings.get("trayMinimize", True) is not False,
                 "trayClose": bool(app.settings.get("trayClose")),
@@ -440,16 +441,61 @@ class Updater:
 
     def update_loop(self) -> None:
         """Check right after launch (the page then offers Update now / Skip for now) and every 30
-        minutes after that (the header's Update now button). Settings > Updates can turn it off."""
+        minutes after that (the header's Update now button). Settings > Updates can turn it off.
+        With "Install updates automatically" a found update is installed as soon as DiskWorks is
+        idle (see idle_reason), checked every minute."""
         if os.environ.get("DISKWORKS_NO_UPDATE_CHECK"):
             return
         if self.app.stop.wait(3):          # let the window come up first
             return
+        next_check = 0.0
         while not self.app.stop.is_set():
-            if self.app.settings.get("updateCheck", True) is not False and self.state["phase"] in ("idle", "current", "available", "error"):
-                self.check()
-            if self.app.stop.wait(CHECK_EVERY):
+            if time.time() >= next_check:
+                next_check = time.time() + CHECK_EVERY
+                if self.app.settings.get("updateCheck", True) is not False and self.state["phase"] in ("idle", "current", "available", "error"):
+                    self.check()
+            self.maybe_auto_install()
+            if self.app.stop.wait(60):
                 return
+
+    # -- automatic install (0.8.2) ---------------------------------------------------
+    def idle_reason(self) -> str | None:
+        """Why an automatic update must wait now, or None when DiskWorks is idle: its window is
+        hidden in the tray (never restart under the user's hands) and no disk job, image job,
+        backup, restore or check is running or queued."""
+        app = self.app
+        if not app.windowed:
+            return "DiskWorks runs in a browser tab"
+        if any(w not in app.hidden for w in app.windows):
+            return "the window is open"
+        jobs = app.jobs
+        if jobs and (jobs.running() or (jobs.image and getattr(jobs.image, "running", lambda: False)())):
+            return "a disk job is running"
+        b = getattr(jobs, "backup", None) if jobs else None
+        if b and (b.running() or b.queue):
+            return "a backup is running"
+        return None
+
+    def maybe_auto_install(self) -> bool:
+        s = self.app.settings
+        if not s.get("updateInstall") or s.get("updateCheck", True) is False:
+            return False
+        if self.state.get("phase") != "available" or not self.release or not self.state.get("canInstall"):
+            return False
+        why = self.idle_reason()
+        if why:
+            self.state["autoWaiting"] = why
+            return False
+        self.state["autoWaiting"] = None
+        self.auto = True
+        try:
+            self.app.info(f"Installing DiskWorks {self.state.get('latest')} automatically (DiskWorks is idle in the tray)")
+            self.install()
+            return True
+        except Exception as e:
+            self.auto = False
+            self.app.info(f"Automatic update did not start: {e}")
+            return False
 
     # -- install -----------------------------------------------------------------
     def install(self) -> dict:
@@ -580,7 +626,7 @@ class Updater:
         self.app.settings["updatedFrom"] = self.state["current"]
         self.app.save_settings()
         subprocess.Popen([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1",
-                          "/WAITPID=" + ",".join(str(p) for p in pids), f"/LOG={log}"],
+                          "/WAITPID=" + ",".join(str(p) for p in pids), f"/LOG={log}"] + (["/TRAY=1"] if getattr(self, "auto", False) else []),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                          creationflags=0x00000008 | 0x00000200)      # DETACHED_PROCESS | NEW_PROCESS_GROUP
         self.state["phase"] = "restarting"
@@ -593,6 +639,8 @@ class Updater:
         for k in ("_MEIPASS2", "_PYI_APPLICATION_HOME_DIR", "_PYI_ARCHIVE_FILE", "_PYI_PARENT_PROCESS_LEVEL", "_PYI_SPLASH_IPC"):
             env.pop(k, None)
         args = list(getattr(self.app, "launch_args", []) or []) + ["--after-update", ",".join(str(p) for p in own_pids())]
+        if getattr(self, "auto", False) and "--tray" not in args:
+            args.append("--tray")              # an automatic update comes back where it was: in the tray
         if IS_MAC:
             cmd = ["/usr/bin/open", "-n", target, "--args"] + args
             kw: dict = {}

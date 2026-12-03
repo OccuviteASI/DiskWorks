@@ -4,6 +4,15 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.2 - 2026-12-03
+
+- **Install updates automatically** (Settings → Updates, off unless you turn it on). A new
+  version found by the update check is installed as soon as DiskWorks is idle — its window closed
+  to the tray, and no backup, restore, check or disk job running or waiting — and DiskWorks
+  starts again in the tray, with a notification that it was updated (*What's new* shows when you
+  open it). With the window open it waits, so it never restarts while you are using it; Settings
+  says what it is waiting for.
+
 ## 0.8.1 - 2026-12-03
 
 - **Simpler backup setup.** A new backup asks only what to back up and where to. It runs like Time

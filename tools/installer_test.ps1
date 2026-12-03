@@ -40,7 +40,7 @@ if ($s) {
 
 "== update while it runs (the in-app updater's command line)"
 Remove-ItemProperty -Path $runKey -Name DiskWorks -ErrorAction SilentlyContinue      # the user switched it off
-$up = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', "/WAITPID=$($d.Id)", "/LOG=$PWD\update.log" -PassThru
+$up = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', "/WAITPID=$($d.Id)", '/TRAY=1', "/LOG=$PWD\update.log" -PassThru
 Start-Sleep 4
 Check (-not $up.HasExited) "the installer waits for the running DiskWorks"
 try { Invoke-RestMethod -Method Post http://127.0.0.1:8797/api/quit -Body '{}' | Out-Null } catch {}
@@ -50,6 +50,8 @@ Check ($null -eq (RunValue)) "update left Start with Windows off (as the user se
 Start-Sleep 5
 $re = InstalledProcs
 Check ($re.Count -ge 1) "DiskWorks started again after the update"
+$cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $($re[0].Id)" -ErrorAction SilentlyContinue).CommandLine
+Check ("$cmd" -match '--tray') "an automatic update (/TRAY=1) restarts it in the tray  ($cmd)"
 $re | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep 2
 

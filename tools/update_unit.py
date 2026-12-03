@@ -117,6 +117,66 @@ print("install target")
 t, why = u.install_target()
 check(t is None and "source" in why, "running from source is never overwritten")
 
+print("install updates automatically")
+
+
+class _Jobs:
+    def __init__(self):
+        self.busy, self.image, self.backup = False, None, None
+
+    def running(self):
+        return self.busy
+
+
+class _Bk:
+    def __init__(self):
+        self.on, self.queue = False, []
+
+    def running(self):
+        return self.on
+
+
+class _App:
+    def __init__(self):
+        self.settings = {"updateInstall": True}
+        self.windowed, self.windows, self.hidden = True, ["w"], []
+        self.jobs = _Jobs()
+        self.jobs.backup = _Bk()
+
+    def info(self, m):
+        pass
+
+
+ua = _App()
+up = u.Updater(ua)
+installs = []
+up.install = lambda: installs.append(1)
+up.state.update({"phase": "available", "canInstall": True, "latest": "9.9.9"})
+up.release = {"version": "9.9.9"}
+check(not up.maybe_auto_install() and up.state["autoWaiting"] == "the window is open", "window open: waits")
+ua.hidden = ["w"]
+ua.jobs.backup.on = True
+check(not up.maybe_auto_install() and up.state["autoWaiting"] == "a backup is running", "backup running: waits")
+ua.jobs.backup.on = False
+ua.jobs.backup.queue = [{"kind": "backup"}]
+check(not up.maybe_auto_install(), "backup queued: waits")
+ua.jobs.backup.queue = []
+ua.jobs.busy = True
+check(not up.maybe_auto_install() and up.state["autoWaiting"] == "a disk job is running", "disk job: waits")
+ua.jobs.busy = False
+check(up.maybe_auto_install() and installs == [1] and up.auto, "idle in the tray: installs, comes back in the tray")
+ua.settings["updateInstall"] = False
+up.auto = False
+check(not up.maybe_auto_install() and installs == [1], "switch off: never installs by itself")
+ua.settings.update({"updateInstall": True, "updateCheck": False})
+check(not up.maybe_auto_install(), "update checks off: nothing installed either")
+ua.settings["updateCheck"] = True
+up.state["phase"] = "current"
+check(not up.maybe_auto_install(), "nothing available: nothing to do")
+ua.windowed = False
+up.state["phase"] = "available"
+check(not up.maybe_auto_install(), "browser mode: never (a tab could be in use)")
+
 print()
 if FAILS:
     print(f"RESULT: {len(FAILS)} check(s) failed")
