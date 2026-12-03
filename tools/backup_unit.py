@@ -108,6 +108,23 @@ check(not errs and sum(1 for r in res if r) == 1 and repo.get_chunk(cid) == data
 shutil.rmtree(tmpc, ignore_errors=True)
 
 
+# -- compression levels (0.8.5) ---------------------------------------------------------------------------------
+tmpz = tempfile.mkdtemp(prefix="dwzst-")
+rz = br.Repo(bd.FolderDest({"kind": "folder", "path": tmpz}), None, None).create(False)
+sample = b"".join(open(f, "rb").read() for f in sorted(os.listdir(os.path.dirname(B.__file__))) if f.endswith(".py") for f in [os.path.join(os.path.dirname(B.__file__), f)])[:3 * 2**20]
+sizes = {}
+for name, lvl in B.COMPRESSION.items():
+    rz.level = lvl
+    blob = rz.encode(sample, b"x")
+    sizes[name] = len(blob)
+    assert rz.decode(blob, b"x") == sample
+check(sizes["smallest"] < sizes["smaller"] < sizes["standard"] < len(sample) * 0.5,
+      f"compression levels: standard {sizes['standard']:,} > smaller {sizes['smaller']:,} > smallest {sizes['smallest']:,} (of {len(sample):,})")
+rnd = os.urandom(1 << 20)
+check(len(rz.encode(rnd, b"x")) <= len(rnd) + 5, "incompressible data is stored as it is")
+shutil.rmtree(tmpz, ignore_errors=True)
+
+
 # -- volumes: found again by id at a new mount point; an absent drive is never its empty mount point ---------------
 tmpv = tempfile.mkdtemp(prefix="dwvol-")
 os.makedirs(os.path.join(tmpv, "mntA"))

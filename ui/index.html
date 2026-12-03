@@ -307,6 +307,8 @@
           <label class="fld2">Again<input type="password" id="bkEdPw2" autocomplete="new-password"></label>
           <p class="hint span2">Without this password nobody can read the backup — including you. Keep it somewhere safe. DiskWorks remembers it on this computer so scheduled backups can run.</p>
         </div>
+        <label class="fld">Compression <select id="bkEdComp" class="auto"><option value="standard">Standard (fastest)</option><option value="smaller">Smaller (recommended)</option><option value="smallest">Smallest (slow; for slow uploads)</option></select></label>
+        <p class="hint" style="margin:2px 0 6px">Everything is compressed; photos, videos and zip files are already compressed and stay about the same size. A new setting applies to data stored from now on.</p>
         <label class="chk"><input type="checkbox" id="bkEdVerify"> Verify: read back everything written and check it</label>
         <label class="chk"><input type="checkbox" id="bkEdNotify"> Notify me when a backup fails or a connected drive is done</label>
       </div>

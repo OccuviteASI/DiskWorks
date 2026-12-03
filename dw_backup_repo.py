@@ -77,6 +77,7 @@ class Repo:
         self.inflight: set[str] = set()     # chunks another upload thread is writing right now
         self.password = password
         self.lock_token: str | None = None
+        self.level = 9                      # zstd level for new chunks (the job's Compression setting)
 
     # -- open / create ----------------------------------------------------------------------
     def exists(self) -> bool:
@@ -141,7 +142,7 @@ class Repo:
         flags = 0
         body = data
         if len(data) >= 64:
-            c = _zstd.compress(data, 3) if _zstd else zlib.compress(data, 6)
+            c = _zstd.compress(data, self.level) if _zstd else zlib.compress(data, 9 if self.level > 3 else 6)
             if len(c) < len(data) * 0.97:
                 body = c
                 flags |= F_ZSTD if _zstd else F_ZLIB

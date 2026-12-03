@@ -4,6 +4,16 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.5 - 2026-12-03
+
+- **Smaller backups.** Backups were already compressed (zstd, fast setting); new data is now
+  compressed harder by default, about 10-15 % smaller again for documents, code and programs, still
+  faster than a USB drive can write. *Advanced → Compression*: **Standard** (fastest, the old
+  setting), **Smaller** (the new default) or **Smallest** (slow; worth it for cloud backups over a
+  slow connection). Photos, videos and zip files are already compressed and stay about the same size.
+- Each backup's card shows what it takes against the size of the files, e.g. "Uses 27.6 MB for
+  82.4 MB of files (66% smaller)".
+
 ## 0.8.4 - 2026-12-03
 
 - **Tray tooltip:** hover over the DiskWorks icon to see when the next backup runs ("Next backup:

@@ -72,7 +72,11 @@ function bkRenderJobs() {
     if (s.versions) lines.push(`${s.versions} version${s.versions === 1 ? '' : 's'}${s.oldest ? ', oldest ' + new Date(s.oldest * 1000).toLocaleDateString() : ''}`);
     if (j.enabled && j.nextDue && !running && !j.queued) lines.push(j.nextDue <= Date.now() / 1000 ? (j.destAvailable === false ? 'Due — waiting for the drive' : 'Due now')
       : `${s.lastRun ? 'Next' : 'First backup'} ${relTime(j.nextDue)}`);
-    if (s.storeBytes != null) lines.push(`Uses ${fmtDec(s.storeBytes)}${j.maxBytes ? ' of its ' + fmtDec(j.maxBytes) + ' limit' : ''}`);
+    if (s.storeBytes != null) {
+      const files = s.lastResult && s.lastResult.bytes;
+      const saved = files && s.storeBytes < files ? Math.round(100 * (1 - s.storeBytes / files)) : 0;
+      lines.push(`Uses ${fmtDec(s.storeBytes)}${files ? ` for ${fmtDec(files)} of files` : ''}${saved >= 1 ? ` (${saved}% smaller, ${s.versions > 1 ? 'all ' + s.versions + ' versions' : 'compressed'})` : ''}${j.maxBytes ? ' · limit ' + fmtDec(j.maxBytes) : ''}`);
+    }
     return `<div class="bk-job${running ? ' on' : ''}" data-id="${esc(j.id)}">
       <div class="bk-job-main">
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
@@ -342,14 +346,14 @@ function destRead(p) {
 /* --- job editor ------------------------------------------------------------------------------------ */
 /* The defaults: hourly, and when the drive is connected; every backup for 24 hours, daily ones
    for a month, weekly ones for as long as there is room (the oldest go when the drive is full). */
-const BK_DEFAULTS = { schedule: { freq: 'hourly', every: 1, at: '12:00', day: 0, onConnect: true },
+const BK_DEFAULTS = { compression: 'smaller', schedule: { freq: 'hourly', every: 1, at: '12:00', day: 0, onConnect: true },
                 retention: { hours: 24, days: 30, weeks: -1, months: 0, maxVersions: 0 }, thinWhenFull: true, verify: true, notify: true };
 
 function bkEdit(j) {
   const ov = BK.ov || {};
   BK.edit = j ? JSON.parse(JSON.stringify(j)) : {
     name: '', sources: [], dest: { kind: 'folder' }, schedule: { ...BK_DEFAULTS.schedule }, retention: { ...BK_DEFAULTS.retention },
-    thinWhenFull: true, encrypt: false, verify: true, notify: true, enabled: true, excludes: (ov.excludes || []).slice(),
+    thinWhenFull: true, encrypt: false, verify: true, notify: true, enabled: true, excludes: (ov.excludes || []).slice(), compression: 'smaller',
   };
   $('#bkEdAdv').classList.add('hidden'); $('#bkEdAdvBtn').textContent = 'Advanced ▸';
   const e = BK.edit;
@@ -365,6 +369,7 @@ function bkEdit(j) {
   $('#bkEdHours').value = R.hours ?? 24; $('#bkEdDays').value = R.days ?? 30;
   $('#bkEdWeeks').value = [...$('#bkEdWeeks').options].some(o => +o.value === +(R.weeks ?? -1)) ? String(R.weeks ?? -1) : '52';
   $('#bkEdFull').checked = e.thinWhenFull !== false;
+  $('#bkEdComp').value = e.compression || 'smaller';
   $('#bkEdMaxGB').value = e.maxBytes ? +(e.maxBytes / 1e9).toFixed(1) : '';
   $('#bkEdMonths').value = String(R.months ?? 0); $('#bkEdMax').value = R.maxVersions || '';
   $('#bkEdEncrypt').checked = !!e.encrypt;
@@ -392,7 +397,7 @@ function bkEdSync() {
   $('#bkEdMonthsBox').classList.toggle('hidden', $('#bkEdWeeks').value === '-1');
   bkSummary();
 }
-['#bkEdFreq', '#bkEdEncrypt', '#bkEdWeeks', '#bkEdConnect', '#bkEdFull', '#bkEdMonths', '#bkEdDay', '#bkEdAt'].forEach(s => $(s).addEventListener('change', bkEdSync));
+['#bkEdFreq', '#bkEdEncrypt', '#bkEdComp', '#bkEdWeeks', '#bkEdConnect', '#bkEdFull', '#bkEdMonths', '#bkEdDay', '#bkEdAt'].forEach(s => $(s).addEventListener('change', bkEdSync));
 ['#bkEdHours', '#bkEdDays', '#bkEdMax', '#bkEdMaxGB'].forEach(s => $(s).addEventListener('input', bkEdSync));
 
 function bkEdForm() {
@@ -404,6 +409,7 @@ function bkEdForm() {
                  months: $('#bkEdWeeks').value === '-1' ? 0 : +$('#bkEdMonths').value, maxVersions: +$('#bkEdMax').value || 0 },
     thinWhenFull: $('#bkEdFull').checked,
     maxBytes: Math.round((+$('#bkEdMaxGB').value || 0) * 1e9),
+    compression: $('#bkEdComp').value,
   };
 }
 
@@ -424,12 +430,13 @@ function bkSummary() {
   let txt = `${when}. Keeps ${keep.length ? keep.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'only the newest backup'}`;
   if (R.maxVersions) txt += ` (at most ${R.maxVersions})`;
   txt += '.';
+  if (x.compression !== 'smaller') txt += x.compression === 'standard' ? ' Fastest compression.' : ' Smallest compression (slow).';
   if (x.maxBytes) txt += ` Uses at most ${fmtDec(x.maxBytes)} on the destination.`;
   if (x.thinWhenFull) txt += ' When the drive is full, the oldest go first.';
   if ($('#bkEdEncrypt').checked) txt += ' Encrypted.';
   $('#bkEdSummary').textContent = txt;
   const T = BK_DEFAULTS, same = sc.freq === T.schedule.freq && sc.every === T.schedule.every && (!folder || sc.onConnect === T.schedule.onConnect)
-    && R.hours === T.retention.hours && R.days === T.retention.days && R.weeks === T.retention.weeks && R.maxVersions === 0 && x.thinWhenFull && !x.maxBytes;
+    && R.hours === T.retention.hours && R.days === T.retention.days && R.weeks === T.retention.weeks && R.maxVersions === 0 && x.thinWhenFull && !x.maxBytes && x.compression === 'smaller';
   $('#bkEdCustom').classList.toggle('hidden', same);
 }
 
@@ -441,7 +448,7 @@ $('#bkEdReset').onclick = () => {
   const T = BK_DEFAULTS;
   $('#bkEdFreq').value = 'hourly:1'; $('#bkEdConnect').checked = true;
   $('#bkEdHours').value = T.retention.hours; $('#bkEdDays').value = T.retention.days; $('#bkEdWeeks').value = '-1';
-  $('#bkEdMonths').value = '0'; $('#bkEdMax').value = ''; $('#bkEdFull').checked = true; $('#bkEdMaxGB').value = '';
+  $('#bkEdMonths').value = '0'; $('#bkEdMax').value = ''; $('#bkEdFull').checked = true; $('#bkEdMaxGB').value = ''; $('#bkEdComp').value = 'smaller';
   $('#bkEdVerify').checked = true; $('#bkEdNotify').checked = true;
   bkEdSync(); toast('Defaults restored');
 };
@@ -503,7 +510,7 @@ $('#bkEdSave').onclick = async () => {
   e.name = $('#bkEdName').value.trim() || bkAutoName(e, d.dest);
   const x = bkEdForm();
   e.schedule = { ...x.schedule, onConnect: x.schedule.onConnect && d.dest.kind === 'folder' };
-  e.retention = x.retention; e.thinWhenFull = x.thinWhenFull; e.maxBytes = x.maxBytes;
+  e.retention = x.retention; e.thinWhenFull = x.thinWhenFull; e.maxBytes = x.maxBytes; e.compression = x.compression;
   e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked;
   e.excludes = $('#bkEdExcl').value.split('\n').map(x => x.trim()).filter(Boolean);
   const err = m => { $('#bkEdErr').textContent = m; $('#bkEdErr').classList.remove('hidden'); };

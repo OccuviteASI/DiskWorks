@@ -32,6 +32,9 @@ FIRST_RUN_DELAY = 180     # a new backup starts by itself three minutes after it
 CONNECT_GAP = 3600          # a drive connected again within an hour of the last backup does not start another
 RETRY_AFTER = 900           # a failed scheduled backup is tried again after 15 minutes
 # the defaults: every backup for 24 hours, daily ones for a month, weekly ones for as long as there is room
+# Compression of new data: zstd level. Measured on code / programs: 3 -> 23-33 % of the size at ~200 MB/s
+# per core, 9 -> 20-30 % at ~55 MB/s, 19 -> 18-27 % at ~2 MB/s (uploads run on several threads)
+COMPRESSION = {"standard": 3, "smaller": 9, "smallest": 19}
 DEFAULT_POLICY = {"hours": 24, "days": 30, "weeks": -1, "months": 0, "maxVersions": 0}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -363,6 +366,7 @@ class Backup:
                 "notify": bool(j.get("notify", True)),
                 "thinWhenFull": bool(j.get("thinWhenFull", True)),
                 "maxBytes": max(0, int(j.get("maxBytes") or 0)),
+                "compression": j.get("compression") if j.get("compression") in COMPRESSION else "smaller",
                 "state": old.get("state", {}) if old else {},
                 "firstRunAt": old.get("firstRunAt") if old else time.time() + FIRST_RUN_DELAY,
             }
@@ -677,6 +681,7 @@ class Backup:
         try:
             repo = self._open_job_store(j, create=True)
             repo.lock("backing up")
+            repo.level = COMPRESSION.get(j.get("compression") or "smaller", 9)
             self._progress(phase="Reading what the backup already holds")
             repo.load_known()
             result = Runner(self, j, repo).run()
