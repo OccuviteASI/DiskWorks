@@ -6,6 +6,8 @@
     python build.py --wsl --linux-only
     python build.py --console    keep a console window (Windows debugging)
     python build.py --onedir     folder build instead of one file (faster start)
+    python build.py --installer  Windows: the folder build + DiskWorks-<v>-win64-setup.exe
+                                 (Inno Setup 6's ISCC.exe: on PATH, in Program Files, or ISCC=...)
     python build.py --no-mac     skip the macOS part below
     ./build-mac.sh               macOS: venv + deps + DiskWorks.app (see MACOS.md)
 
@@ -240,6 +242,10 @@ def build_here(console: bool, onedir: bool) -> int:
     with open(os.path.join(DIST, "VERSION.txt"), "w", encoding="utf-8") as f:
         f.write(ver + "\n")
     write_licenses(DIST)
+    if onedir and not app_bundle:
+        write_licenses(os.path.dirname(out))      # the installer ships the folder
+        with open(os.path.join(os.path.dirname(out), "VERSION.txt"), "w", encoding="utf-8") as f:
+            f.write(ver + "\n")
     size = os.path.getsize(out) / 1e6
     print(f"Done in {time.time() - t0:.0f}s: {out} ({size:.0f} MB)")
     if app_bundle:
@@ -249,6 +255,37 @@ def build_here(console: bool, onedir: bool) -> int:
         # ditto keeps the bundle's attributes and signature intact, unlike a plain zip
         if subprocess.call(["ditto", "-c", "-k", "--keepParent", app_bundle, zip_path]) == 0:
             print(f"App bundle: {app_bundle}\nZip for sharing: {zip_path}")
+    return 0
+
+
+def find_iscc() -> str | None:
+    cand = [os.environ.get("ISCC") or "", shutil.which("iscc") or "", shutil.which("ISCC") or ""]
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            cand += [os.path.join(base, "Inno Setup 6", "ISCC.exe"), os.path.join(base, "Programs", "Inno Setup 6", "ISCC.exe")]
+    return next((c for c in cand if c and os.path.isfile(c)), None)
+
+
+def build_installer() -> int:
+    """Windows: package the one-folder build as a per-user installer (installer/DiskWorks.iss)."""
+    if not WINDOWS:
+        sys.exit("build: --installer is for Windows (Inno Setup)")
+    iscc = find_iscc()
+    if not iscc:
+        sys.exit("build: Inno Setup 6 is not installed (https://jrsoftware.org/isinfo.php, or choco install innosetup); "
+                 "set ISCC=<path to ISCC.exe> if it is somewhere else")
+    ver = version()
+    src = os.path.join(DIST, NAME)
+    if not os.path.isfile(os.path.join(src, NAME + ".exe")):
+        sys.exit("build: the one-folder build is missing (" + src + ")")
+    out = os.path.join(DIST, f"{NAME}-{ver}-{TAG}-setup.exe")
+    if os.path.exists(out):
+        os.remove(out)
+    code = subprocess.call([iscc, "/Q", f"/DAppVersion={ver}", f"/DSrcDir={src}", f"/DOutDir={DIST}",
+                            os.path.join(HERE, "installer", "DiskWorks.iss")], cwd=os.path.join(HERE, "installer"))
+    if code != 0 or not os.path.isfile(out):
+        sys.exit(f"build: ISCC failed ({code})")
+    print(f"Installer: {out} ({os.path.getsize(out) / 1e6:.0f} MB)")
     return 0
 
 
@@ -332,7 +369,8 @@ def build_in_wsl(extra_args: list[str]) -> int:
 def main() -> int:
     args = sys.argv[1:]
     console = "--console" in args
-    onedir = "--onedir" in args
+    installer = "--installer" in args
+    onedir = "--onedir" in args or installer
     if "--wsl" in args:
         code = build_in_wsl([a for a in args if a not in ("--wsl", "--console", "--linux-only")] + ["--no-mac"])
         if code:
@@ -342,6 +380,8 @@ def main() -> int:
                 mac_kit()
             return 0
     code = build_here(console, onedir)
+    if code == 0 and installer:
+        code = build_installer()
     if code == 0 and not MAC and "--no-mac" not in args:
         mac_kit()
     return code

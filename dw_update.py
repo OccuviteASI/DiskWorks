@@ -14,6 +14,11 @@ asks "Update now" or "Skip for now" (once per launch, in one window); while one 
 pulsing "Update now" button sits next to the version in the header.  Runs in the
 window process with the user's rights: the binary's folder must be writable by the user.
 
+Installed on Windows (0.8.0, the per-user installer: unins000.exe beside DiskWorks.exe): the
+update is DiskWorks-<v>-win64-setup.exe instead; it is downloaded to the temp folder, checked
+the same way, and run with /VERYSILENT /UPDATE=1 /WAITPID=<this pid>[,<helper pid>]; this
+process quits, the installer waits for it, replaces the program folder and starts DiskWorks.
+
 Swap per platform (the running file is never written in place):
   Windows  DiskWorks.exe -> DiskWorks.old.exe (a running exe may be renamed), new file in
            its place; the next start deletes the .old.exe.
@@ -50,9 +55,16 @@ IS_MAC = sys.platform == "darwin"
 OLD_SUFFIX = ".old"
 
 
+def installed() -> bool:
+    """Windows: this DiskWorks was installed by the installer (its uninstaller sits beside it)."""
+    if not (IS_WIN and getattr(sys, "frozen", False)):
+        return False
+    return os.path.isfile(os.path.join(os.path.dirname(os.path.realpath(sys.executable)), "unins000.exe"))
+
+
 def platform_tag() -> str:
     if IS_WIN:
-        return "win64"
+        return "win64-setup" if installed() else "win64"
     if IS_MAC:
         import platform
         return "mac-arm64" if platform.machine().lower() in ("arm64", "aarch64") else "mac-x86_64"
@@ -63,6 +75,8 @@ def asset_name(version: str, tag: str | None = None) -> str:
     tag = tag or platform_tag()
     if tag == "win64":
         return f"DiskWorks-{version}-win64.exe"
+    if tag == "win64-setup":
+        return f"DiskWorks-{version}-win64-setup.exe"
     if tag.startswith("mac"):
         return f"DiskWorks-{version}-{tag}.zip"
     return f"DiskWorks-{version}-{tag}"
@@ -136,6 +150,9 @@ def cleanup_after_update(retry_for: float = 120.0) -> None:
     one-file launcher process has exited, which can be a little after the app inside it, so
     whatever cannot be removed yet is retried in the background for up to two minutes (and
     again at the next start)."""
+    if installed():
+        _remove_old_setups()
+        return
     target, _ = install_target()
     if not target:
         return
@@ -151,6 +168,22 @@ def cleanup_after_update(retry_for: float = 120.0) -> None:
             time.sleep(2)
             pending = [p for p in pending if not _remove(p)]
     threading.Thread(target=retry, daemon=True, name="update-cleanup").start()
+
+
+def _remove_old_setups() -> None:
+    d = tempfile.gettempdir()
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    for n in names:
+        if n.startswith("DiskWorks-") and n.endswith("-win64-setup.exe"):
+            p = os.path.join(d, n)
+            try:
+                if time.time() - os.path.getmtime(p) > 600:
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 def own_pids() -> list[int]:
@@ -277,6 +310,12 @@ class Updater:
             self.install()
             h._json(self.status())
             return True
+        if path == "/api/update/installapp":
+            try:
+                h._json(self.install_app())
+            except (RuntimeError, OSError, ValueError) as e:
+                h._json({"error": str(e)})
+            return True
         if path == "/api/update/prompted":
             self.app.update_prompted = True
             h._json({"ok": True})
@@ -293,6 +332,7 @@ class Updater:
                 "trayWhy": tray.why if tray else "", "trayMinimize": app.settings.get("trayMinimize", True) is not False,
                 "trayClose": bool(app.settings.get("trayClose")),
                 "autostart": _autostart_status(),
+                "installed": installed(), "canInstallApp": IS_WIN and getattr(sys, "frozen", False) and not installed(),
                 # ask once per launch, in one window, when a check found an update
                 "prompt": bool(s["canInstall"] and s["phase"] == "available" and not app.update_prompted
                                and app.settings.get("updateCheck", True) is not False)}
@@ -300,6 +340,60 @@ class Updater:
     def summary(self) -> dict:
         s = self.state
         return {"phase": s["phase"], "latest": s["latest"], "available": s["phase"] in ("available", "downloading", "installing", "restarting")}
+
+    # -- portable -> installed ------------------------------------------------------
+    def _releases(self) -> list:
+        api = os.environ.get("DISKWORKS_UPDATE_API") or API
+        with _get(api) as r:
+            releases = json.loads(r.read().decode("utf-8"))
+        if not os.environ.get("DISKWORKS_UPDATE_API"):
+            try:
+                with _get(API_LATEST) as r:
+                    releases = with_latest(releases, json.loads(r.read().decode("utf-8")))
+            except (urllib.error.URLError, OSError, ValueError):
+                pass
+        return releases
+
+    def install_app(self) -> dict:
+        """A portable copy (Windows): download the newest installer, check it, start it (it waits for
+        this DiskWorks to close) and quit. Settings and backup jobs are shared, nothing to move."""
+        if not (IS_WIN and getattr(sys, "frozen", False)) or installed():
+            raise RuntimeError("Only the portable Windows DiskWorks can be installed this way.")
+        jobs = self.app.jobs
+        if jobs and (jobs.running() or (getattr(jobs, "backup", None) and jobs.backup.running())):
+            raise RuntimeError("A disk job or backup is running. Let it finish first.")
+        rel = pick_release(self._releases(), "0", "win64-setup")
+        if not rel:
+            raise RuntimeError("No release has the installer yet.")
+        part = os.path.join(tempfile.gettempdir(), f".DiskWorks-{rel['version']}-win64-setup.part")
+        expected = self._expected_sha(rel)
+        h = hashlib.sha256()
+        with _get(rel["url"], timeout=60, accept="application/octet-stream") as r, open(part, "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                h.update(chunk)
+        if h.hexdigest() != expected:
+            os.remove(part)
+            raise RuntimeError("The installer download does not match its published SHA-256; nothing was run.")
+        setup = os.path.join(tempfile.gettempdir(), f"DiskWorks-{rel['version']}-win64-setup.exe")
+        try:
+            if os.path.exists(setup):
+                os.remove(setup)
+        except OSError:
+            setup = setup[:-4] + f"-{int(time.time())}.exe"
+        os.replace(part, setup)
+        pids = own_pids()
+        hp = getattr(self.app, "helper", None)
+        if hp is not None and getattr(hp, "pid", None):
+            pids.append(int(hp.pid))
+        subprocess.Popen([setup, "/WAITPID=" + ",".join(str(p) for p in pids)], close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.app.info(f"Starting the DiskWorks {rel['version']} installer; this portable copy closes now ({sys.executable} can be deleted afterwards)")
+        threading.Timer(1.0, self.app.quit).start()
+        return {"ok": True, "version": rel["version"], "portable": os.path.realpath(sys.executable)}
 
     # -- check -------------------------------------------------------------------
     def check(self) -> dict:
@@ -370,6 +464,8 @@ class Updater:
             jobs = self.app.jobs
             if jobs and (jobs.running() or (jobs.image and getattr(jobs.image, "running", lambda: False)())):
                 raise RuntimeError("A disk job is still running. Let it finish before updating.")
+            if jobs and getattr(jobs, "backup", None) and jobs.backup.running():
+                raise RuntimeError("A backup is running. Let it finish (or cancel it) before updating.")
             self.state.update({"phase": "downloading", "done": 0, "error": None})
             self.thread = threading.Thread(target=self._install, args=(target, dict(self.release)), daemon=True, name="update")
             self.thread.start()
@@ -378,6 +474,8 @@ class Updater:
     def _install(self, target: str, rel: dict) -> None:
         folder = os.path.dirname(target)
         part = os.path.join(folder, f".DiskWorks-update-{rel['version']}.part")
+        if installed():
+            part = os.path.join(tempfile.gettempdir(), f".DiskWorks-{rel['version']}-win64-setup.part")
         try:
             expected = self._expected_sha(rel)
             h = hashlib.sha256()
@@ -396,6 +494,9 @@ class Updater:
                 raise RuntimeError(f"The download does not match its published SHA-256 (expected {expected[:16]}…, got {got[:16]}…). Nothing was changed.")
             self.state["phase"] = "installing"
             self.app.info(f"Update {rel['version']} downloaded and verified (SHA-256 {got[:16]}…); installing")
+            if installed():
+                self._run_setup(part, rel)
+                return
             new_target = self._swap(target, part)
             self.app.settings["updatedFrom"] = self.state["current"]
             self.app.save_settings()
@@ -461,6 +562,31 @@ class Updater:
         os.chmod(part, 0o755)
         os.replace(part, target)            # the running process keeps the old inode
         return target
+
+    def _run_setup(self, part: str, rel: dict) -> None:
+        """Installed copy: run the new installer silently; it waits for us to exit, then starts DiskWorks."""
+        setup = os.path.join(os.path.dirname(part), f"DiskWorks-{rel['version']}-win64-setup.exe")
+        try:
+            if os.path.exists(setup):
+                os.remove(setup)
+        except OSError:
+            setup = setup[:-4] + f"-{int(time.time())}.exe"
+        os.replace(part, setup)
+        pids = own_pids()
+        h = getattr(self.app, "helper", None)
+        if h is not None and getattr(h, "pid", None):
+            pids.append(int(h.pid))              # the elevated helper runs from the program folder too
+        log = os.path.join(tempfile.gettempdir(), "DiskWorks-update.log")
+        self.app.settings["updatedFrom"] = self.state["current"]
+        self.app.save_settings()
+        subprocess.Popen([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1",
+                          "/WAITPID=" + ",".join(str(p) for p in pids), f"/LOG={log}"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                         creationflags=0x00000008 | 0x00000200)      # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        self.state["phase"] = "restarting"
+        self.app.info(f"Running the DiskWorks {rel['version']} installer; DiskWorks restarts when it is done (log: {log})")
+        time.sleep(0.8)
+        self.app.quit()
 
     def _restart(self, target: str) -> None:
         env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")   # a fresh onefile extraction, not ours

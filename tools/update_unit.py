@@ -41,6 +41,8 @@ print("asset names")
 check(u.asset_name("0.4.0", "win64") == "DiskWorks-0.4.0-win64.exe", "windows .exe")
 check(u.asset_name("0.4.0", "linux-x86_64") == "DiskWorks-0.4.0-linux-x86_64", "linux bare binary")
 check(u.asset_name("0.4.0", "mac-arm64") == "DiskWorks-0.4.0-mac-arm64.zip", "mac zip")
+check(u.asset_name("0.8.0", "win64-setup") == "DiskWorks-0.8.0-win64-setup.exe", "windows installer")
+check(not u.installed(), "running from source is not an installed copy")
 
 print("which release is offered")
 rels = [rel("0.4.1", pre=True), rel("0.4.0"), rel("0.3.3", tags=("mac-arm64",), pre=True), rel("0.5.0", draft=True), rel("0.3.9")]
@@ -50,6 +52,12 @@ check(best["shaUrl"].endswith("DiskWorks-0.4.0-linux-x86_64.sha256") and best["u
 check(u.pick_release([rel("0.9.0", tags=("win64",))], "0.3.3", "linux-x86_64") is None, "a release without this platform's binary is skipped")
 check(u.pick_release([rel("0.4.1", pre=True)], "0.3.3", "win64") is None, "pre-releases (still building) are never offered")
 check(u.pick_release([], "0.3.3", "win64") is None and u.pick_release(None, "0.3.3", "win64") is None, "empty / missing list")
+
+print("installed copies take the installer")
+both = [rel("0.7.0", tags=("win64",)), rel("0.8.0", tags=("win64", "win64-setup"))]
+check(u.pick_release(both, "0.7.0", "win64-setup")["name"] == "DiskWorks-0.8.0-win64-setup.exe", "installed: the setup of the newest release")
+check(u.pick_release([rel("0.7.0", tags=("win64",))], "0.6.0", "win64-setup") is None, "installed: a release without an installer is not offered")
+check(u.pick_release(both, "0.7.0", "win64")["name"] == "DiskWorks-0.8.0-win64.exe", "portable: still the .exe")
 
 print("a release missing from GitHub's list")
 lst = [rel("0.5.8"), rel("0.5.5")]

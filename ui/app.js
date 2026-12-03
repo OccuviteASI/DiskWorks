@@ -244,6 +244,7 @@ function updRender() {
   $('#setUpdCheck').disabled = UPD.busy;
   $('#setUpdGo').classList.toggle('hidden', !avail);
   $('#setUpdAuto').checked = !!st.updateCheck;
+  $('#setInstallBox').classList.toggle('hidden', !st.canInstallApp);
   // Settings > Window
   $('#setWinBox').classList.toggle('hidden', !st.windowed);
   $('#setTrayMin').checked = !!st.trayMinimize;
@@ -355,6 +356,12 @@ async function afterUpdateNotice() {
 function wireUpdates() {
   const save = async patch => { await api('/api/settings', { patch }); Object.assign(S.settings, patch); await updLoad(); };
   $('#setUpdCheck').onclick = updCheckNow;
+  $('#setInstallApp').onclick = async () => {
+    const b = $('#setInstallApp'); b.disabled = true; $('#setInstallMsg').textContent = 'Downloading the installer…';
+    const r = await api('/api/update/installapp', {});
+    if (r.error) { b.disabled = false; $('#setInstallMsg').textContent = ''; toast(r.error, 7000); return; }
+    $('#setInstallMsg').textContent = `Starting the DiskWorks ${r.version} installer; this copy closes now. Afterwards you can delete ${r.portable}.`;
+  };
   $('#notesUpdCheck').onclick = updCheckNow;
   $('#setUpdGo').onclick = updStartNow;
   $('#notesUpdGo').onclick = updStartNow;
