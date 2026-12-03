@@ -301,6 +301,45 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# -- tray tooltip and the failure alert (0.8.4) -------------------------------------------------------------------
+check(B._dur(20) == "less than a minute" and B._dur(23 * 60) == "23 min" and B._dur(3900) == "1h 05m" and B._dur(3 * 86400) == "3 days", "durations")
+tmpa = tempfile.mkdtemp(prefix="dwalert-")
+try:
+    os.makedirs(os.path.join(tmpa, "state"))
+    os.makedirs(os.path.join(tmpa, "src"))
+    with open(os.path.join(tmpa, "src", "f.txt"), "w") as f:
+        f.write("x")
+    blocker = os.path.join(tmpa, "afile")
+    open(blocker, "w").close()
+    appa = FakeApp(os.path.join(tmpa, "state"))
+    appa.show_windows = lambda: None
+    sa = B.Backup(appa)
+    alerts = []
+    sa._alert = lambda name, err: alerts.append(name)
+    r = sa.save({"job": {"name": "Docs", "sources": [{"type": "path", "path": os.path.join(tmpa, "src")}],
+                         "dest": {"kind": "folder", "path": os.path.join(tmpa, "dest")}, "schedule": {"freq": "hourly", "every": 2}}})
+    jid = r["job"]["id"]
+    tip = sa.tooltip_text()
+    check(tip.startswith("Next backup: Docs in ") and ("2 min" in tip or "3 min" in tip), f"tooltip before the first backup: {tip!r}")
+    sa.job(jid)["dest"] = {"kind": "folder", "path": os.path.join(blocker, "sub", "dest")}      # unreachable -> fails
+    for _ in range(2):
+        sa.enqueue({"kind": "backup", "job": jid, "why": "schedule"})
+        wait(sa)
+    check(alerts == ["Docs"], f"a failing backup alerts once, not on every retry ({alerts})")
+    check("Last backup failed: Docs" in sa.tooltip_text(), "tooltip says it failed")
+    sa.job(jid)["dest"] = {"kind": "folder", "path": os.path.join(tmpa, "dest")}
+    sa.enqueue({"kind": "backup", "job": jid, "why": "now"})
+    wait(sa)
+    tip = sa.tooltip_text()
+    check("failed" not in tip and "in 1h 5" in tip, f"after a success: next in about 2 hours ({tip!r})")
+    sa.job(jid)["dest"] = {"kind": "folder", "path": os.path.join(blocker, "sub", "dest")}
+    sa.enqueue({"kind": "backup", "job": jid, "why": "now"})
+    wait(sa)
+    check(alerts == ["Docs", "Docs"], "a new failure after a success alerts again")
+    appa.stop.set()
+finally:
+    shutil.rmtree(tmpa, ignore_errors=True)
+
 roundtrip({"kind": "folder"}, "", False, "folder")
 try:
     import cryptography  # noqa: F401

@@ -166,6 +166,7 @@ class Backup:
         self.avail: dict[str, bool] = {}
         threading.Thread(target=self._worker, daemon=True, name="backup-worker").start()
         threading.Thread(target=self._scheduler, daemon=True, name="backup-schedule").start()
+        threading.Thread(target=self._tooltip_loop, daemon=True, name="backup-tooltip").start()
 
     # -- job file ----------------------------------------------------------------------------------
     def _load(self) -> list[dict]:
@@ -692,7 +693,7 @@ class Backup:
             except Exception:
                 pass
             snaps = repo.snapshots()
-            st.update({"lastSuccess": t0, "lastError": None, "lastCancel": None, "lastResult": result, "versions": len(snaps),
+            st.update({"lastSuccess": t0, "lastError": None, "lastCancel": None, "alerted": False, "lastResult": result, "versions": len(snaps),
                        "newest": snaps[0]["ts"] if snaps else None, "oldest": snaps[-1]["ts"] if snaps else None})
             sp = repo.dest.space()
             if sp:
@@ -716,6 +717,9 @@ class Backup:
             self.app.info(f"Backup '{j['name']}' failed: {e}")
             if j.get("notify", True):
                 self._notify(f"Backup '{j['name']}' failed: {e}")
+                if not st.get("alerted"):          # one alert per backup until it works again
+                    st["alerted"] = True
+                    self._alert(j["name"], str(e))
         finally:
             if repo:
                 repo.unlock()
@@ -787,6 +791,66 @@ class Backup:
             self._ev("warn", f"Not much room: {why}, and up to {_size(need)} may be new"
                              + (" (no older unlocked versions left to remove)" if snaps[1:] else "")
                              + ". The backup continues and stops if the space runs out.")
+
+    def _alert(self, name: str, err: str) -> None:
+        try:
+            import dw_alert
+            dw_alert.alert(f"DiskWorks: backup “{name}” failed", f"{err}\n\nDiskWorks tries again at the next scheduled time.",
+                           on_open=self.app.show_windows)
+        except Exception:
+            pass
+
+    # -- tray tooltip: the next backup (0.8.4) -------------------------------------------------
+    def tooltip_text(self, now: float | None = None) -> str:
+        now = now or time.time()
+        st = self.state
+        if st.get("running"):
+            pct = ""
+            if st.get("bytesTotal"):
+                pct = f" {min(100, int(100 * (st.get('bytes') or 0) / st['bytesTotal']))}%"
+            verb = {"backup": "Backing up", "restore": "Restoring", "check": "Checking"}.get(st.get("kind"), "Working on")
+            return f"{verb} {st.get('name') or ''}{pct}".strip()
+        best = None
+        failed = []
+        for j in self.jobs:
+            if not j.get("enabled", True):
+                continue
+            s = j.get("state") or {}
+            if s.get("lastError") and (s.get("lastRun") or 0) > (s.get("lastSuccess") or 0):
+                failed.append(j["name"])
+            due = next_due(j, now)
+            if due is not None and (best is None or due < best[0]):
+                best = (due, j)
+        lines = []
+        if best:
+            due, j = best
+            if self.avail.get(j["id"]) is False:
+                lines.append(f"Next backup: {j['name']} when its drive is connected")
+            elif due <= now + 30:
+                lines.append(f"Next backup: {j['name']} now")
+            else:
+                lines.append(f"Next backup: {j['name']} in {_dur(due - now)}")
+        elif self.jobs:
+            lines.append("No backup scheduled")
+        if failed:
+            lines.append(f"Last backup failed: {', '.join(failed)}")
+        return "\n".join(lines)
+
+    def _tooltip_loop(self) -> None:
+        import diskworks
+        last = None
+        while not self.app.stop.is_set():
+            t = getattr(self.app, "tray", None)
+            if t is not None:
+                try:
+                    text = self.tooltip_text()
+                    title = f"DiskWorks {diskworks.VERSION}" + (f"\n{text}" if text else "")
+                    if title != last:
+                        t.set_title(title)
+                        last = title
+                except Exception:
+                    pass
+            self.app.stop.wait(5 if self.state.get("running") else 20)
 
     def _notify(self, msg: str) -> None:
         t = getattr(self.app, "tray", None)
@@ -1338,6 +1402,19 @@ def _size(n) -> str:
             return f"{n:.0f} {u}" if u == "bytes" else f"{n:.1f} {u}"
         n /= 1000
     return f"{n:.1f} TB"
+
+
+def _dur(s: float) -> str:
+    """'less than a minute', '23 min', '1h 05m', '3 days'"""
+    m = int(round(s / 60))
+    if m < 1:
+        return "less than a minute"
+    if m < 60:
+        return f"{m} min"
+    if m < 24 * 60:
+        return f"{m // 60}h {m % 60:02d}m"
+    d = int(round(s / 86400))
+    return f"{d} day{'' if d == 1 else 's'}"
 
 
 def _when(ts) -> str:

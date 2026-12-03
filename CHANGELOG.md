@@ -4,6 +4,16 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.4 - 2026-12-03
+
+- **Tray tooltip:** hover over the DiskWorks icon to see when the next backup runs ("Next backup:
+  Documents → T7 in 1h 05m", "… when its drive is connected"), the progress of one that is running,
+  and whether the last one failed.
+- **An alert when a backup fails:** Windows shows an alert box (*Open DiskWorks to see the
+  details?*), a Mac a system alert, Linux the desktop's own dialog (zenity / kdialog, else an urgent
+  notification). It appears once per backup until that backup works again, not on every retry, and
+  only when the backup's notifications are on (they are by default).
+
 ## 0.8.3 - 2026-12-03
 
 - Backup wording: the Advanced section's button is now **Reset to defaults**, and the app no longer

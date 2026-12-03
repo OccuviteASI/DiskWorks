@@ -249,9 +249,9 @@ class Tray:
     def set_title(self, text: str) -> None:
         try:
             if self._icon is not None:
-                self._icon.title = text[:120]
+                self._icon.title = text[:127]     # Windows shows up to 127 characters
             if self._qt is not None:
-                self._on_qt(lambda: self._qt.setToolTip(text[:120]))
+                self._on_qt(lambda: self._qt.setToolTip(text[:250]))
         except Exception:
             pass
 
