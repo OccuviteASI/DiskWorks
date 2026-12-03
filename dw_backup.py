@@ -176,7 +176,13 @@ class Backup:
         try:
             with open(self.file, encoding="utf-8") as f:
                 data = json.load(f)
-            return [j for j in data.get("jobs", []) if isinstance(j, dict) and j.get("id")]
+            jobs = [j for j in data.get("jobs", []) if isinstance(j, dict) and j.get("id")]
+            if int(data.get("version") or 1) < 2:
+                # 0.8.5 set "Smaller" on every job it saved without being asked; 0.8.6 defaults to Standard
+                for j in jobs:
+                    if j.get("compression") == "smaller":
+                        j["compression"] = "standard"
+            return jobs
         except (OSError, ValueError):
             return []
 
@@ -185,7 +191,7 @@ class Backup:
             tmp = self.file + ".tmp"
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "jobs": self.jobs}, f, indent=1)
+                json.dump({"version": 2, "jobs": self.jobs}, f, indent=1)
             os.replace(tmp, self.file)
             try:
                 os.chmod(self.file, 0o600)
@@ -366,7 +372,7 @@ class Backup:
                 "notify": bool(j.get("notify", True)),
                 "thinWhenFull": bool(j.get("thinWhenFull", True)),
                 "maxBytes": max(0, int(j.get("maxBytes") or 0)),
-                "compression": j.get("compression") if j.get("compression") in COMPRESSION else "smaller",
+                "compression": j.get("compression") if j.get("compression") in COMPRESSION else "standard",
                 "state": old.get("state", {}) if old else {},
                 "firstRunAt": old.get("firstRunAt") if old else time.time() + FIRST_RUN_DELAY,
             }
@@ -681,7 +687,7 @@ class Backup:
         try:
             repo = self._open_job_store(j, create=True)
             repo.lock("backing up")
-            repo.level = COMPRESSION.get(j.get("compression") or "smaller", 9)
+            repo.level = COMPRESSION.get(j.get("compression") or "standard", 3)
             self._progress(phase="Reading what the backup already holds")
             repo.load_known()
             result = Runner(self, j, repo).run()

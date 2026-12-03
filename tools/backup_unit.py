@@ -8,6 +8,7 @@ Optional live destinations (servers you run yourself), any of:
 """
 import datetime as dt
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -317,6 +318,18 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+
+# -- 0.8.5 jobs move back to Standard compression; new jobs default to it (0.8.6) --------------------------------
+tmpm = tempfile.mkdtemp(prefix="dwmig-")
+with open(os.path.join(tmpm, "backup-jobs.json"), "w") as f:
+    json.dump({"version": 1, "jobs": [{"id": "a", "name": "A", "compression": "smaller"}, {"id": "b", "name": "B", "compression": "smallest"}]}, f)
+am = FakeApp(tmpm)
+sm = B.Backup(am)
+check([j["compression"] for j in sm.jobs] == ["standard", "smallest"], "0.8.5's automatic Smaller -> Standard; a deliberate Smallest stays")
+sm._save()
+check(json.load(open(os.path.join(tmpm, "backup-jobs.json")))["version"] == 2, "job file version 2 (migrated once)")
+am.stop.set()
+shutil.rmtree(tmpm, ignore_errors=True)
 
 # -- tray tooltip and the failure alert (0.8.4) -------------------------------------------------------------------
 check(B._dur(20) == "less than a minute" and B._dur(23 * 60) == "23 min" and B._dur(3900) == "1h 05m" and B._dur(3 * 86400) == "3 days", "durations")

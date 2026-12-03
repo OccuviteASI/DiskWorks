@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.6 - 2026-12-03
+
+- Backup compression defaults to **Standard** (fastest) again. Backups that 0.8.5 set to *Smaller*
+  on its own are switched back to Standard; *Smaller* and *Smallest* stay available under
+  Advanced → Compression. Data already stored is not changed.
+
 ## 0.8.5 - 2026-12-03
 
 - **Smaller backups.** Backups were already compressed (zstd, fast setting); new data is now

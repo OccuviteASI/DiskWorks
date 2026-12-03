@@ -77,7 +77,7 @@ class Repo:
         self.inflight: set[str] = set()     # chunks another upload thread is writing right now
         self.password = password
         self.lock_token: str | None = None
-        self.level = 9                      # zstd level for new chunks (the job's Compression setting)
+        self.level = 3                      # zstd level for new chunks (the job's Compression setting)
 
     # -- open / create ----------------------------------------------------------------------
     def exists(self) -> bool:
