@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.3 - 2026-12-03
+
+- Backup wording: the Advanced section's button is now **Reset to defaults**, and the app no longer
+  refers to another product by name when describing how old versions are kept (hourly, then daily,
+  then weekly).
+
 ## 0.8.2 - 2026-12-03
 
 - **Install updates automatically** (Settings → Updates, off unless you turn it on). A new

@@ -1,7 +1,7 @@
 """Backup: saved jobs that copy files, folders, whole drives' files or drive images into a versioned
 store (dw_backup_repo) on a folder / other drive / SMB share / SFTP server / S3 bucket
 (dw_backup_dest), on a schedule (hourly / daily / weekly), when a drive is connected, or on demand;
-Time Machine style thinning of old versions; restore of anything from any version.
+thinning of old versions (hourly, daily, weekly); restore of anything from any version.
 
 Runs in the window process with the user's own rights (drive images read the disk through the
 elevated helper, so they need Unlock).  One task at a time (backup, restore, check, delete version);
@@ -28,10 +28,10 @@ import dw_backup_dest as bd
 import dw_backup_repo as br
 
 IS_WIN = os.name == "nt"
-FIRST_RUN_DELAY = 180     # a new backup starts by itself three minutes after it is created (Time Machine)
+FIRST_RUN_DELAY = 180     # a new backup starts by itself three minutes after it is created
 CONNECT_GAP = 3600          # a drive connected again within an hour of the last backup does not start another
 RETRY_AFTER = 900           # a failed scheduled backup is tried again after 15 minutes
-# Time Machine's: every backup for 24 hours, daily ones for a month, weekly ones for as long as there is room
+# the defaults: every backup for 24 hours, daily ones for a month, weekly ones for as long as there is room
 DEFAULT_POLICY = {"hours": 24, "days": 30, "weeks": -1, "months": 0, "maxVersions": 0}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -744,7 +744,7 @@ class Backup:
     def _make_room(self, repo, need: int, job: dict, after: bool = False) -> None:
         """Remove the oldest versions (never locked ones, never the newest) while
           - the destination's free space is below what this backup may add (`thinWhenFull`, the
-            Time Machine behaviour; only where the destination reports its space), or
+            default; only where the destination reports its space), or
           - this backup would take more than the job's limit (`maxBytes`).
         `need` is the changed data before compression and de-duplication, so before a backup this
         errs on the side of room; after it (`after`, need 0) the measured size is enforced exactly."""

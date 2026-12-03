@@ -1,7 +1,7 @@
 'use strict';
 /* Backup tab: saved backup jobs (files, folders, drives' files, drive images) to a folder / other
    drive / SMB share / SFTP server / S3 bucket, on a schedule or when the drive is connected, with
-   versions thinned Time Machine style, and a restore browser for any version. Backend: dw_backup.py */
+   versions thinned out over time, and a restore browser for any version. Backend: dw_backup.py */
 
 const BK = { ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
              browse: null, lastState: null, openCfg: null };
@@ -340,15 +340,15 @@ function destRead(p) {
 }
 
 /* --- job editor ------------------------------------------------------------------------------------ */
-/* Time Machine's behaviour: hourly, and when the drive is connected; every backup for 24 hours, daily ones
+/* The defaults: hourly, and when the drive is connected; every backup for 24 hours, daily ones
    for a month, weekly ones for as long as there is room (the oldest go when the drive is full). */
-const BK_TM = { schedule: { freq: 'hourly', every: 1, at: '12:00', day: 0, onConnect: true },
+const BK_DEFAULTS = { schedule: { freq: 'hourly', every: 1, at: '12:00', day: 0, onConnect: true },
                 retention: { hours: 24, days: 30, weeks: -1, months: 0, maxVersions: 0 }, thinWhenFull: true, verify: true, notify: true };
 
 function bkEdit(j) {
   const ov = BK.ov || {};
   BK.edit = j ? JSON.parse(JSON.stringify(j)) : {
-    name: '', sources: [], dest: { kind: 'folder' }, schedule: { ...BK_TM.schedule }, retention: { ...BK_TM.retention },
+    name: '', sources: [], dest: { kind: 'folder' }, schedule: { ...BK_DEFAULTS.schedule }, retention: { ...BK_DEFAULTS.retention },
     thinWhenFull: true, encrypt: false, verify: true, notify: true, enabled: true, excludes: (ov.excludes || []).slice(),
   };
   $('#bkEdAdv').classList.add('hidden'); $('#bkEdAdvBtn').textContent = 'Advanced ▸';
@@ -428,7 +428,7 @@ function bkSummary() {
   if (x.thinWhenFull) txt += ' When the drive is full, the oldest go first.';
   if ($('#bkEdEncrypt').checked) txt += ' Encrypted.';
   $('#bkEdSummary').textContent = txt;
-  const T = BK_TM, same = sc.freq === T.schedule.freq && sc.every === T.schedule.every && (!folder || sc.onConnect === T.schedule.onConnect)
+  const T = BK_DEFAULTS, same = sc.freq === T.schedule.freq && sc.every === T.schedule.every && (!folder || sc.onConnect === T.schedule.onConnect)
     && R.hours === T.retention.hours && R.days === T.retention.days && R.weeks === T.retention.weeks && R.maxVersions === 0 && x.thinWhenFull && !x.maxBytes;
   $('#bkEdCustom').classList.toggle('hidden', same);
 }
@@ -438,12 +438,12 @@ $('#bkEdAdvBtn').onclick = () => {
   $('#bkEdAdvBtn').textContent = adv.classList.contains('hidden') ? 'Advanced ▸' : 'Advanced ▾';
 };
 $('#bkEdReset').onclick = () => {
-  const T = BK_TM;
+  const T = BK_DEFAULTS;
   $('#bkEdFreq').value = 'hourly:1'; $('#bkEdConnect').checked = true;
   $('#bkEdHours').value = T.retention.hours; $('#bkEdDays').value = T.retention.days; $('#bkEdWeeks').value = '-1';
   $('#bkEdMonths').value = '0'; $('#bkEdMax').value = ''; $('#bkEdFull').checked = true; $('#bkEdMaxGB').value = '';
   $('#bkEdVerify').checked = true; $('#bkEdNotify').checked = true;
-  bkEdSync(); toast('Time Machine settings');
+  bkEdSync(); toast('Defaults restored');
 };
 
 function bkAutoName(e, dest) {

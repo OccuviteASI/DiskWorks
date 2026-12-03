@@ -232,7 +232,7 @@
       <button id="bkOpenBtn" class="btn">Open a backup…</button>
       <button id="bkNewBtn" class="btn primary">New backup…</button>
     </div>
-    <p class="hint">Back up files, folders or whole drives to another drive, a network share, an SFTP server or cloud storage, every hour, day or week or when the drive is connected. Each backup is a version you can restore from; only what changed is stored again, and old versions are thinned the way Time Machine does it.</p>
+    <p class="hint">Back up files, folders or whole drives to another drive, a network share, an SFTP server or cloud storage, every hour, day or week or when the drive is connected. Each backup is a version you can restore from; only what changed is stored again, and older versions are thinned out over time (hourly, then daily, then weekly).</p>
     <div id="bkSchedNote" class="note hidden"></div>
     <div id="bkError" class="error hidden"></div>
   </section>
@@ -271,7 +271,7 @@
       <button type="button" class="btn small" id="bkEdAdvBtn">Advanced ▸</button>
     </div>
     <div id="bkEdAdv" class="bk-adv hidden">
-      <div class="row"><span class="grow"></span><button type="button" class="btn small" id="bkEdReset">Reset to Time Machine settings</button></div>
+      <div class="row"><span class="grow"></span><button type="button" class="btn small" id="bkEdReset">Reset to defaults</button></div>
       <div class="field"><label for="bkEdName">Name</label><input id="bkEdName" placeholder="(from what is backed up and where)" style="width:100%"></div>
       <h4>Drive images</h4>
       <select id="bkEdImg" class="auto"></select>

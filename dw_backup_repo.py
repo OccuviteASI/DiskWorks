@@ -423,10 +423,10 @@ def _pid_alive(pid: int) -> bool:
 
 # -- retention ------------------------------------------------------------------------------------------
 def retention_plan(snaps: list[dict], policy: dict, now: float | None = None) -> tuple[list[str], list[str]]:
-    """Time Machine style thinning.  snaps: [{id, ts, pinned}].  policy:
+    """Thinning of old versions.  snaps: [{id, ts, pinned}].  policy:
          hours  - keep every version for this many hours               (default 24)
          days   - one per day for this many days                       (default 30)
-         weeks  - one per week for this many weeks; -1 = forever       (default 52; Time Machine: forever)
+         weeks  - one per week for this many weeks; -1 = forever       (default 52; the app's default: forever)
          months - one per month for this many months; -1 = forever     (default 0)
          maxVersions - never more than this many (0 = no limit; locked versions do not count)
        The newest version and locked ones are always kept.  Returns (keep_ids, delete_ids)."""

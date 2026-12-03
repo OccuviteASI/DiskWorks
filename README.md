@@ -27,7 +27,7 @@ native window; `--browser` works with the standard library alone). Build:
 | **Access** | When Windows or Linux cannot open a partition by itself (ext4 on Windows, NTFS on a bare Linux box), DiskWorks works through the ways to make it readable and writable from the operating system and tells you which one it used. |
 | **Speed** | A Blackmagic-style disk speed test: sequential write and read with the cache off, live dials, a run history and a table of which video formats the drive can sustain. |
 | **Space** | DaisyDisk-style rings or a WizTree-style treemap of what fills a drive or folder, the largest files anywhere in the scan and the totals per file type; click into folders, move files to the Recycle Bin / Trash or delete them, reveal them in the file manager. |
-| **Backup** | Back up files, folders, drives or whole drive images to another drive, a network share (SMB), an SFTP server or S3-compatible cloud storage, every hour / day / week or when the drive is plugged in. Every backup is a version: only changes are stored again, old versions are thinned Time Machine style, a password encrypts it, and any version can be browsed and restored. |
+| **Backup** | Back up files, folders, drives or whole drive images to another drive, a network share (SMB), an SFTP server or S3-compatible cloud storage, every hour / day / week or when the drive is plugged in. Every backup is a version: only changes are stored again, older versions are thinned out over time (hourly, daily, weekly), a password encrypts it, and any version can be browsed and restored. |
 | **Log** | Every command the app ran, with its output. |
 
 **Self-contained, online only for updates.** Everything DiskWorks needs is inside the one
