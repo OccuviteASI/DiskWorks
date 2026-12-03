@@ -167,7 +167,23 @@ class FolderDest(Dest):
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, p)
+        for attempt in range(8):
+            try:
+                os.replace(tmp, p)
+                return
+            except PermissionError:
+                # Windows: an antivirus scanner or a reader has the target open for a moment
+                if rel.startswith("objects/") and os.path.isfile(p):
+                    os.remove(tmp)          # same name = same contents: the chunk is already there
+                    return
+                if attempt == 7:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    raise
+                import time
+                time.sleep(0.25 * (attempt + 1))
 
     def get(self, rel):
         with open(self._p(rel), "rb") as f:

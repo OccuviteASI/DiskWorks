@@ -74,6 +74,7 @@ class Repo:
         self.cache_dir = cache_dir
         self.known: set[str] | None = None
         self.known_lock = threading.Lock()
+        self.inflight: set[str] = set()     # chunks another upload thread is writing right now
         self.password = password
         self.lock_token: str | None = None
 
@@ -211,13 +212,23 @@ class Repo:
 
     def put_chunk(self, cid: str, data: bytes) -> int:
         """Store a chunk unless it is known; returns the bytes written (0 when it was there)."""
-        if self.has(cid):
-            return 0
-        blob = self.encode(data, cid.encode())
-        self.dest.put(self.obj_rel(cid), blob)
+        if self.known is None:
+            self.load_known()
         with self.known_lock:
-            self.known.add(cid)
-        return len(blob)
+            # the same chunk twice in one backup (duplicate files, empty regions): write it once.
+            # Two writers of one name collide on Windows (a file being read back cannot be replaced).
+            if cid in self.known or cid in self.inflight:
+                return 0
+            self.inflight.add(cid)
+        try:
+            blob = self.encode(data, cid.encode())
+            self.dest.put(self.obj_rel(cid), blob)
+            with self.known_lock:
+                self.known.add(cid)
+            return len(blob)
+        finally:
+            with self.known_lock:
+                self.inflight.discard(cid)
 
     def get_chunk(self, cid: str) -> bytes:
         data = self.decode(self.dest.get(self.obj_rel(cid)), cid.encode())

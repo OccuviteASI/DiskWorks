@@ -20,6 +20,10 @@ pill in the app shows the section below that matches the running version.
   for DiskWorks to close, replaces the program, keeps your choices (shortcuts, Start with Windows)
   and starts DiskWorks again. The portable .exe is still published and still updates itself.
 - Updating is refused while a backup is running (it would be interrupted).
+- **Fixed (backups on Windows):** a backup could fail with "Permission denied" when the same data
+  appeared twice in one run (duplicate files, empty regions of a drive image): two upload threads
+  wrote the same piece at once and Windows refused the second. Each piece is now written once,
+  and a write that Windows (or an antivirus scanner) briefly blocks is retried.
 - Uninstalling removes the program, its shortcuts and its *Start with Windows* entry; your
   settings and backup jobs stay in `%LOCALAPPDATA%\DiskWorks`, and backups at their destinations
   are never touched.

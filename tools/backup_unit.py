@@ -76,6 +76,28 @@ check(time.localtime(due).tm_wday == 0 and time.strftime("%H:%M", time.localtime
 check(B.next_due({"schedule": {"freq": "manual"}}) is None, "manual never due")
 
 
+# -- the same chunk from many upload threads at once (duplicate files; Windows refused the second replace) ----
+tmpc = tempfile.mkdtemp(prefix="dwchunk-")
+repo = br.Repo(bd.FolderDest({"kind": "folder", "path": tmpc}), None, None).create(False)
+data = os.urandom(1 << 20)
+cid = repo.chunk_id(data)
+res, errs = [], []
+
+
+def _put():
+    try:
+        res.append(repo.put_chunk(cid, data))
+    except Exception as e:
+        errs.append(repr(e))
+
+
+ts = [threading.Thread(target=_put) for _ in range(16)]
+[t.start() for t in ts]
+[t.join() for t in ts]
+check(not errs and sum(1 for r in res if r) == 1 and repo.get_chunk(cid) == data, f"one chunk from 16 threads: written once, no errors {errs[:1]}")
+shutil.rmtree(tmpc, ignore_errors=True)
+
+
 # -- volumes: found again by id at a new mount point; an absent drive is never its empty mount point ---------------
 tmpv = tempfile.mkdtemp(prefix="dwvol-")
 os.makedirs(os.path.join(tmpv, "mntA"))
