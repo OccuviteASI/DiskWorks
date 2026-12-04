@@ -137,6 +137,10 @@ vol = B.volume_of(os.path.join(tmpv, "mntA", "Backups"), B.volume_roots(inv_a))
 check(vol and vol["key"] == "U-1" and vol["rel"] == "Backups", "destination remembers its drive")
 check(B.resolve_path(os.path.join(tmpv, "mntA", "Backups"), vol, B.volume_roots(inv_b)) == os.path.join(tmpv, "mntB", "Backups"), "drive found at its new mount point")
 check(B.resolve_path(os.path.join(tmpv, "mntA", "Backups"), vol, B.volume_roots(inv_none)) is None, "unplugged drive: not its empty mount point")
+stale = {"disks": [{"name": "sdz", "serial": "S1", "partitions": [{"number": 1, "uuid": "U-1", "label": "USB", "mountpoints": [os.path.join(tmpv, "gone")]}]}]}
+check(B.resolve_path(os.path.join(tmpv, "mntA", "Backups"), vol, B.volume_roots(stale)) is None,
+      "drive list older than the unplug (root gone): not connected, not 'backup missing'")
+check(B.mount_signature() != "", f"attached-drive fingerprint readable ({B.mount_signature()[:40]}...)")
 shutil.rmtree(tmpv, ignore_errors=True)
 
 

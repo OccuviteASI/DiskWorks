@@ -4,6 +4,16 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.7 - 2026-12-04
+
+- **Fixed:** with DiskWorks in the tray (no window open), an unplugged backup drive was reported as
+  "The backup is missing at the destination" instead of "The destination drive … is not connected",
+  and plugging a drive in was not noticed, so *back up when the drive is connected* did not start.
+  DiskWorks only refreshes its drive list while a window is open; the backup now checks which
+  drives are attached every 20 seconds (on Windows the drive letters, which costs nothing),
+  re-reads the drive list when that changes and before every backup, and treats a drive whose
+  letter has gone as not connected.
+
 ## 0.8.6 - 2026-12-03
 
 - Backup compression defaults to **Standard** (fastest) again. Backups that 0.8.5 set to *Smaller*

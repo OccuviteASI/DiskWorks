@@ -86,12 +86,30 @@ def resolve_path(path: str, vol: dict | None, roots: list[dict]) -> str | None:
     if vol and vol.get("key"):
         for r in roots:
             if r.get("key") == vol["key"]:
+                if not os.path.isdir(r["root"]):
+                    return None         # listed, but gone since the drive list was read (unplugged)
                 return os.path.join(r["root"], vol["rel"]) if vol.get("rel") else r["root"]
         # that drive is not attached: never fall back to the path itself (on Linux / macOS an empty
         # mount-point folder would take the backup onto the system drive); only when the drive list
         # itself is unavailable is the path trusted
         return None if roots else (path if os.path.isdir(path) else None)
     return _reachable(path)
+
+
+def mount_signature() -> str:
+    """A cheap fingerprint of the attached drives, read every 20 s so a plugged / unplugged drive is
+    noticed while DiskWorks sits in the tray (the full drive list is only refreshed while a window
+    is watching). Windows: the drive-letter bitmask; Linux: /proc/self/mounts; macOS: /Volumes."""
+    try:
+        if IS_WIN:
+            import ctypes
+            return str(ctypes.windll.kernel32.GetLogicalDrives())
+        if sys.platform == "darwin":
+            return "|".join(sorted(os.listdir("/Volumes")))
+        with open("/proc/self/mounts", encoding="utf-8", errors="replace") as f:
+            return "|".join(sorted(line.split()[1] for line in f if line.split()[:1] and line.split()[0].startswith("/dev/")))
+    except Exception:
+        return ""
 
 
 def _reachable(path: str) -> str | None:
@@ -647,7 +665,18 @@ class Backup:
                 self.app.info(f"Backup schedule check failed: {e}")
             self.app.stop.wait(20)
 
+    def _fresh_drives(self, force: bool = False) -> None:
+        """Re-read the drive list when drives were attached / removed since the last look (or when forced)."""
+        sig = mount_signature()
+        if force or sig != getattr(self, "_mount_sig", None):
+            self._mount_sig = sig
+            try:
+                self.app.refresh_inventory()
+            except Exception:
+                pass
+
     def _tick(self) -> None:
+        self._fresh_drives()
         now = time.time()
         roots = self._roots()
         for j in list(self.jobs):
@@ -682,6 +711,8 @@ class Backup:
         self._ev("info", f"{j['name']}: backup started ({ {'now': 'on request', 'schedule': 'scheduled', 'connected': 'drive connected'}.get(task.get('why'), task.get('why')) })")
         st = j.setdefault("state", {})
         st["lastRun"] = t0
+        if (j["dest"].get("kind") or "folder") == "folder" or any(s.get("type") == "image" or s.get("vol") for s in j["sources"]):
+            self._fresh_drives(force=True)          # where the drives are now, not when a window last looked
         repo = None
         result: dict = {}
         try:
