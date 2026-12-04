@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.8 - 2026-12-04
+
+- A backup whose destination drive is unplugged now says so on its card (**Drive not connected**,
+  "Plug in the destination drive …; the backup starts when it is connected") instead of repeating
+  the error from its last attempt; that error shows again once the drive is back, and on hover.
+
 ## 0.8.7 - 2026-12-04
 
 - **Fixed:** with DiskWorks in the tray (no window open), an unplugged backup drive was reported as

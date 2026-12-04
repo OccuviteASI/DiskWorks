@@ -62,8 +62,9 @@ function bkRenderJobs() {
     if (running) status = `<span class="pill pill-good">${st.kind === 'backup' ? 'Backing up…' : 'Busy…'}</span>`;
     else if (j.queued) status = '<span class="pill">Waiting to start</span>';
     else if (!j.enabled) status = '<span class="pill pill-muted">Paused</span>';
+    // the drive being away is the current state; an older error is not (it shows again once the drive is back)
+    else if (j.destAvailable === false) status = `<span class="pill pill-warn"${s.lastError ? ` title="Last error: ${esc(s.lastError)}"` : ''}>Drive not connected</span>`;
     else if (s.lastError) status = `<span class="pill pill-bad" title="${esc(s.lastError)}">Last backup failed</span>`;
-    else if (j.destAvailable === false) status = '<span class="pill pill-warn">Destination drive not connected</span>';
     else if (s.lastCancel && s.lastCancel > (s.lastSuccess || 0)) status = '<span class="pill pill-warn" title="Skipped; the next scheduled backup continues where it stopped">Skipped</span>';
     else if (s.lastSuccess) status = '<span class="pill pill-good">Backed up</span>';
     else status = '<span class="pill pill-muted">Not backed up yet</span>';
@@ -83,7 +84,8 @@ function bkRenderJobs() {
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
         <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.map(esc).join(' · ') : ''}</div>
         ${bkSpaceBar(j)}
-        ${s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
+        ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
+          : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
       </div>
       <div class="bk-job-btns">
         <button class="btn primary small" data-act="run" ${running || j.queued ? 'disabled' : ''}>Back up now</button>
