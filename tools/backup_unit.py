@@ -318,6 +318,19 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
             check(any(t.get("why") == "connected" for t in svc.queue) or svc.state.get("why") == "connected", f"[{tag}] connected after an hour: backup starts")
             wait(svc)
             check(svc.job(jid)["state"].get("lastSuccess", 0) > time.time() - 60, f"[{tag}] connected backup ran")
+        # stop and delete: every file of this backup's store goes, the job goes, nothing beside it is touched
+        store = svc.job(jid)["store"]
+        store_cfg = bd.sub(dest, store)
+        root = bd.open_dest(dest, secret, sd)
+        root.put("keep-me.txt", b"not part of the backup")
+        svc.destroy(jid)
+        ev = wait(svc)
+        check(not any(x["id"] == jid for x in svc.jobs) and "Deleted the backup" in ev[-1], f"[{tag}] stop and delete: job gone ({ev[-1][:70]})")
+        left = (os.listdir(store_cfg["path"]) if os.path.isdir(store_cfg["path"]) else []) if dest.get("kind") == "folder" \
+            else bd.open_dest(store_cfg, secret, sd).all_files()
+        check(not left, f"[{tag}] stop and delete: nothing left of the backup ({len(left)} files)")
+        check(root.get("keep-me.txt") == b"not part of the backup", f"[{tag}] stop and delete: other files at the destination untouched")
+        root.delete("keep-me.txt")
         app.stop.set()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -370,6 +383,9 @@ try:
     sa.enqueue({"kind": "backup", "job": jid, "why": "now"})
     wait(sa)
     check(alerts == ["Docs", "Docs"], "a new failure after a success alerts again")
+    sa.destroy(jid)
+    ev = wait(sa)
+    check(any(x["id"] == jid for x in sa.jobs) and "nothing was deleted" in ev[-1], f"stop and delete with the destination away: job kept, nothing deleted ({ev[-1][:60]})")
     appa.stop.set()
 finally:
     shutil.rmtree(tmpa, ignore_errors=True)

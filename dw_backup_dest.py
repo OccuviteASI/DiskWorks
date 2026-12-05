@@ -126,6 +126,8 @@ class Dest:
     def walk(self, prefix: str) -> list[str]: raise NotImplementedError
     def listdirs(self, rel: str = "") -> list[str]: return []     # sub-folder names (Open a backup)
     def usage(self, prefix: str) -> int: raise NotImplementedError   # bytes stored under prefix
+    def all_files(self) -> list[str]: raise NotImplementedError     # every file under the root
+    def remove_root(self) -> None: pass                             # the (now empty) folders, best effort
     def space(self): return None
     def close(self) -> None: pass
 
@@ -216,6 +218,17 @@ class FolderDest(Dest):
             return sorted(e.name for e in os.scandir(base) if e.is_dir())
         except OSError:
             return []
+
+    def all_files(self):
+        out = []
+        for dp, _dn, fn in os.walk(self.root):
+            for n in fn:
+                out.append(os.path.relpath(os.path.join(dp, n), self.root).replace(os.sep, "/"))
+        return out
+
+    def remove_root(self):
+        import shutil
+        shutil.rmtree(self.root, ignore_errors=True)
 
     def usage(self, prefix):
         total = 0
@@ -336,6 +349,24 @@ class SmbDest(Dest):
             return sorted(e.name for e in self.smb.scandir(base) if e.is_dir())
         except Exception:
             return []
+
+    def all_files(self):
+        out = []
+        for dp, _dn, fn in self.smb.walk(self.base):
+            for n in fn:
+                out.append((dp + "\\" + n)[len(self.base) + 1:].replace("\\", "/"))
+        return out
+
+    def remove_root(self):
+        try:
+            dirs = [dp for dp, _dn, _fn in self.smb.walk(self.base, topdown=False)]
+            for d in dirs:
+                try:
+                    self.smb.rmdir(d)
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
     def usage(self, prefix):
         total, stack = 0, [self._p(prefix)]
@@ -534,6 +565,34 @@ class SftpDest(Dest):
                 elif not a.filename.endswith(".part"):
                     out.append(posixpath.relpath(full, self.root) if self.root else full)
         return out
+
+    def _tree(self):
+        import stat as st
+        s = self.sftp()
+        files, dirs, stack = [], [], [self.root or "."]
+        while stack:
+            d = stack.pop()
+            dirs.append(d)
+            try:
+                items = s.listdir_attr(d)
+            except FileNotFoundError:
+                continue
+            for a in items:
+                full = posixpath.join(d, a.filename)
+                (stack if st.S_ISDIR(a.st_mode or 0) else files).append(full)
+        return files, dirs
+
+    def all_files(self):
+        files, _ = self._tree()
+        return [posixpath.relpath(f, self.root or ".") for f in files]
+
+    def remove_root(self):
+        _, dirs = self._tree()
+        for d in sorted(dirs, key=len, reverse=True):
+            try:
+                self.sftp().rmdir(d)
+            except OSError:
+                pass
 
     def usage(self, prefix):
         import stat as st
@@ -770,8 +829,11 @@ class S3Dest(Dest):
     def usage(self, prefix):
         return sum(n for _, n in self._list(prefix))
 
+    def all_files(self):
+        return [k for k, _ in self._list(None)]
+
     def _list(self, prefix):
-        pre = self._key(prefix) + "/"
+        pre = (self._key(prefix) + "/") if prefix is not None else (self.prefix + "/" if self.prefix else "")
         out, token = [], None
         ns = "{http://s3.amazonaws.com/doc/2006-03-01/}"
         while True:

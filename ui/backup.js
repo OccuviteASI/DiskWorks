@@ -147,7 +147,8 @@ function bkMore(btn, j) {
   m.innerHTML = `<button data-k="pause">${j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups'}</button>
     <button data-k="check">Check the backup<span class="why">Confirms every version's data is at the destination</span></button>
     <button data-k="full">Verify every byte<span class="why">Reads all stored data back and checks it (slow on cloud storage)</span></button>
-    <button data-k="del">Remove this backup job<span class="why">The backed-up data stays at the destination (Open a backup can still restore it)</span></button>`;
+    <button data-k="del">Remove this backup job<span class="why">The backed-up data stays at the destination (Open a backup can still restore it)</span></button>
+    <button data-k="destroy" class="danger-item">Stop and delete this backup…<span class="why">Stops it if it is running and deletes every version at the destination. Cannot be undone.</span></button>`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   m.style.left = Math.min(r.left, window.innerWidth - 300) + 'px'; m.style.top = (r.bottom + 4) + 'px';
@@ -158,6 +159,12 @@ function bkMore(btn, j) {
     const k = ev.target.closest('button')?.dataset.k; if (!k) return; close();
     if (k === 'pause') { const job = JSON.parse(JSON.stringify(j)); job.enabled = !j.enabled; const x = await api('/api/backup/save', { job }); if (x.error) toast(x.error, 6000); bkLoad(); }
     else if (k === 'check' || k === 'full') { const x = await api('/api/backup/check', { handle: 'job:' + j.id, full: k === 'full' }); if (x.error) toast(x.error, 6000); else bkPollSoon(); }
+    else if (k === 'destroy') {
+      const ok = await confirmTyped('Delete this backup?', `<p>This stops “${esc(j.name)}” if it is running, deletes <b>${j.state && j.state.versions === 1 ? 'its only version' : 'all ' + (j.state && j.state.versions ? j.state.versions + ' ' : '') + 'versions'}</b> stored at <b>${esc(j.destText)}</b>${j.state && j.state.storeBytes ? ' (' + fmtDec(j.state.storeBytes) + ')' : ''}, and removes the backup from this list. The files you backed up are not touched. This cannot be undone.</p>`, j.name, 'Delete backup');
+      if (!ok) return;
+      const x = await api('/api/backup/destroy', { id: j.id });
+      if (x.error) toast(x.error, 6000); else { toast('Deleting the backup…'); bkPollSoon(); }
+    }
     else if (k === 'del') {
       if (!confirm(`Remove the backup job "${j.name}"?\n\nNothing is deleted at the destination; you can still restore from it with Open a backup.`)) return;
       const x = await api('/api/backup/delete', { id: j.id }); if (x.error) toast(x.error, 6000); else toast('Backup job removed'); bkLoad();
@@ -178,7 +185,7 @@ function bkProgHtml(st, inCard) {
   if (st.kind === 'backup') bits.push(`${fmtDec(st.uploaded || 0)} new data stored`);
   if (rate > 0 && st.bytes) bits.push(`${fmtDec(rate)}/s`);
   if (eta) bits.push(`about ${fmtDuration(eta)} left`);
-  const title = inCard ? (st.kind === 'backup' ? '' : ({ restore: 'Restoring', check: 'Checking', forget: 'Deleting versions' }[st.kind] || '') + (st.kind === 'backup' ? '' : ' — ')) + (st.phase || '')
+  const title = inCard ? (st.kind === 'backup' ? '' : ({ restore: 'Restoring', check: 'Checking', forget: 'Deleting versions', destroy: 'Deleting the backup' }[st.kind] || '') + (st.kind === 'backup' ? '' : ' — ')) + (st.phase || '')
     : `${st.name || 'Backup'} — ${st.phase || ''}`;
   return `<div class="row"><b class="grow bk-prog-title">${esc(title)}</b>${inCard ? '' : `<button type="button" class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button>`}</div>
     <div class="progress"><div class="bar" style="width:${pct.toFixed(1)}%"></div><span class="msg">${esc(msg)}</span></div>

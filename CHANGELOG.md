@@ -4,6 +4,14 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.12 - 2026-12-05
+
+- **Stop and delete a backup** (the backup's ⋯ menu): stops it if it is running, deletes every
+  version stored at the destination (on a drive, SMB, SFTP or cloud storage) and removes it from the
+  list, after you type its name to confirm. Only the backup's own folder is deleted; the files you
+  backed up and anything else at the destination are not touched. With the destination drive
+  unplugged nothing is deleted. *Remove this backup job* still keeps the data.
+
 ## 0.8.11 - 2026-12-05
 
 - The top of the Backup tab is just its two buttons, *Open a backup…* and *New backup…* (the

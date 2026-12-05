@@ -280,6 +280,7 @@ class Backup:
                                                          "items": b.get("items") or [], "target": str(b.get("target") or "original"),
                                                          "conflict": str(b.get("conflict") or "rename")}),
             "/api/backup/pin": lambda: self.pin(str(b.get("handle")), str(b.get("sid")), bool(b.get("on"))),
+            "/api/backup/destroy": lambda: self.destroy(str(b.get("id"))),
             "/api/backup/forget": lambda: self.enqueue({"kind": "forget", "handle": str(b.get("handle")), "sids": [str(s) for s in b.get("sids") or []]}),
             "/api/backup/check": lambda: self.enqueue({"kind": "check", "handle": str(b.get("handle")), "full": bool(b.get("full"))}),
             "/api/backup/pick": lambda: self.pick(str(b.get("what") or "folder")),
@@ -412,6 +413,68 @@ class Backup:
             self._save()
         self.app.info(f"Backup job saved: {name} → {bd.describe(nj['dest'])}")
         return {"ok": True, "job": self.public(nj)}
+
+    def destroy(self, jid: str) -> dict:
+        """Stop this backup if it runs, then delete all its data at the destination and the job (a task)."""
+        with self.qcv:
+            self.job(jid)
+            self.queue = [t for t in self.queue if t.get("job") != jid and t.get("handle") != "job:" + jid]
+            if self.state.get("running") and (self.state.get("job") == jid):
+                self.cancel_flag.set()
+            self.queue.insert(0, {"kind": "destroy", "job": jid, "queuedAt": time.time()})
+            self.qcv.notify_all()
+        return {"ok": True}
+
+    def _t_destroy(self, task: dict) -> None:
+        j = self.job(task["job"])
+        self.events.clear()
+        self.state = {"running": True, "kind": "destroy", "job": j["id"], "name": j["name"], "phase": "Connecting",
+                      "started": time.time(), "files": 0, "filesTotal": 0, "bytes": 0, "bytesTotal": 0, "uploaded": 0, "current": ""}
+        try:
+            dest = bd.open_dest(self._dest_cfg(j), bd.unprotect(j.get("secret", "")), self.app.sd)
+        except Exception as e:
+            self._ev("error", f"{j['name']}: nothing was deleted: {e} Connect it and try again, or use Remove this backup job to keep the data.")
+            return
+        try:
+            removed = 0
+            rid = None
+            if dest.exists("config.json"):            # only ever delete a DiskWorks backup folder
+                try:
+                    rid = json.loads(dest.get("config.json")).get("id")
+                except Exception:
+                    pass
+                self._progress(phase="Listing the backup's files")
+                files = dest.all_files()
+                self._progress(phase="Deleting the backup", filesTotal=len(files))
+                # the version lists first: a half-deleted backup then holds no versions that point at missing data
+                files.sort(key=lambda r: (not r.startswith("snapshots/"), r == "config.json", r))
+                for i, rel in enumerate(files):
+                    if self._cancelled():
+                        self._ev("warn", f"{j['name']}: deleting stopped after {removed:,} of {len(files):,} files; the backup job is kept.")
+                        return
+                    dest.delete(rel)
+                    removed += 1
+                    if i % 50 == 0:
+                        self._progress(files=removed, current=rel)
+                dest.remove_root()
+            with self.lock:
+                self.jobs = [x for x in self.jobs if x["id"] != j["id"]]
+                self.opened.pop("job:" + j["id"], None)
+                self._save()
+            if rid:
+                try:
+                    os.remove(os.path.join(self.cache_dir, f"{rid}.known"))
+                except OSError:
+                    pass
+            self._ev("done", f"Deleted the backup “{j['name']}” ({removed:,} files at the destination) and its job.")
+            self.app.info(f"Backup deleted: {j['name']} ({removed} files)")
+        except Exception as e:
+            self._ev("error", f"{j['name']}: deleting failed after {removed:,} files: {e}")
+        finally:
+            try:
+                dest.close()
+            except Exception:
+                pass
 
     def delete_job(self, jid: str) -> dict:
         with self.lock:
