@@ -4,6 +4,11 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.15 - 2026-12-05
+
+- With no backups set up, the Backup tab shows no card, only its two buttons, which are now icons:
+  **+** (New backup…) and a folder (Open a backup…), named on hover.
+
 ## 0.8.14 - 2026-12-05
 
 - **Add a removed backup back.** A backup removed with its data kept goes to **Removed backups**

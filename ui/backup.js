@@ -62,8 +62,7 @@ function bkRenderJobs() {
     $('#bkAutoOn').onclick = async () => { const x = await api('/api/autostart', { on: true }); if (x.error) toast(x.error, 6000); bkLoad(); };
   } else warn.classList.add('hidden');
   if (!jobs.length) {
-    box.innerHTML = `<div class="bk-empty"><b>No backups yet.</b><span class="hint">Choose files, folders or whole drives, where they go (another drive, a network share, an SFTP server or cloud storage) and how often. Every backup is a version you can go back to.</span><button class="btn primary" id="bkFirst">New backup…</button></div>`;
-    $('#bkFirst').onclick = () => bkEdit(null);
+    box.innerHTML = '';             // nothing configured: no card, just the + and open icons above
     return;
   }
   const st = ov.state || {};
@@ -139,8 +138,13 @@ const BK_ICONS = {
   pause: '<path d="M9 5v14M15 5v14"/>',
   play: '<path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="currentColor"/>',
   skip: '<path d="M6 5.5v13l9-6.5-9-6.5z" fill="currentColor"/><path d="M18 5v14"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  open: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a2 2 0 0 0 2 2h12.5a2 2 0 0 0 1.9-1.4L21.5 12a1 1 0 0 0-1-1.3H8.3a2 2 0 0 0-1.9 1.4L4 19"/>',
   more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
 };
+function bkIconSvg(icon, size = 18) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BK_ICONS[icon]}</svg>`;
+}
 function bkIconBtn(icon, label, cls = '', attrs = '') {
   return `<button type="button" class="bk-ib ${cls}" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BK_ICONS[icon]}</svg></button>`;
 }
@@ -876,6 +880,8 @@ $('#bkFmGo').onclick = async () => {
 /* --- wiring ---------------------------------------------------------------------------------------------- */
 $('#bkDForm').innerHTML = destFormHtml('bkD');
 $('#bkOForm').innerHTML = destFormHtml('bkO');
+$('#bkNewBtn').innerHTML = bkIconSvg('plus', 22);
+$('#bkOpenBtn').innerHTML = bkIconSvg('open', 20);
 $('#bkNewBtn').onclick = () => bkEdit(null);
 destFormWire('bkD', () => bkEdSync());
 destFormWire('bkO');

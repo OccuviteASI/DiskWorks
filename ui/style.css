@@ -555,3 +555,5 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-ib.primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
 .bk-ib.on { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
 .bk-ib.bk-skip { color: var(--accent); border-color: var(--accent); }
+.bk-ib-lg { width: 40px; height: 40px; border-radius: 11px; }
+.bk-toolbar { gap: 8px; }
