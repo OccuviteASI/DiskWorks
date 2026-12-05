@@ -868,7 +868,7 @@ class Backup:
             due, j = best
             if self.avail.get(j["id"]) is False:
                 lines.append(f"Next backup: {j['name']} when its drive is connected")
-            elif due <= now + 30:
+            elif due <= now + 1:
                 lines.append(f"Next backup: {j['name']} now")
             else:
                 lines.append(f"Next backup: {j['name']} in {_dur(due - now)}")
@@ -892,7 +892,15 @@ class Backup:
                         last = title
                 except Exception:
                     pass
-            self.app.stop.wait(5 if self.state.get("running") else 20)
+            soon = self._next_due_in()
+            self.app.stop.wait(1 if soon is not None and soon < 185 else 5 if self.state.get("running") else 20)
+
+    def _next_due_in(self) -> float | None:
+        """Seconds to the next scheduled backup (for the tooltip's per-second countdown)."""
+        now = time.time()
+        dues = [next_due(j, now) for j in self.jobs if j.get("enabled", True) and self.avail.get(j["id"]) is not False]
+        dues = [d for d in dues if d is not None]
+        return min(dues) - now if dues else None
 
     def _notify(self, msg: str) -> None:
         t = getattr(self.app, "tray", None)
@@ -1447,10 +1455,11 @@ def _size(n) -> str:
 
 
 def _dur(s: float) -> str:
-    """'less than a minute', '23 min', '1h 05m', '3 days'"""
+    """'45 s', '2 min 05 s' (under 3 minutes: to the second), '23 min', '1h 05m', '3 days'"""
+    if s < 180:
+        m, sec = divmod(max(0, int(s)), 60)
+        return f"{m} min {sec:02d} s" if m else f"{sec} s"
     m = int(round(s / 60))
-    if m < 1:
-        return "less than a minute"
     if m < 60:
         return f"{m} min"
     if m < 24 * 60:

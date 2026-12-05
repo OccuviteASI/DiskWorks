@@ -6,6 +6,14 @@
 const BK = { ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
              browse: null, lastState: null, openCfg: null };
 
+/* "in 2 min 05 s" / "in 45 s" under 3 minutes (ticks every second), else relTime */
+function bkDueText(due) {
+  const d = due - Date.now() / 1000;
+  if (d <= 0.5) return 'now';
+  if (d < 180) { const m = Math.floor(d / 60), s = Math.floor(d % 60); return m ? `in ${m} min ${String(s).padStart(2, '0')} s` : `in ${s} s`; }
+  return relTime(due);
+}
+setInterval(() => document.querySelectorAll('.bk-count').forEach(el => { el.textContent = bkDueText(+el.dataset.due); }), 1000);
 const relTime = ts => {
   if (!ts) return '';
   const d = ts - Date.now() / 1000, a = Math.abs(d);
@@ -72,7 +80,7 @@ function bkRenderJobs() {
     if (s.lastSuccess) lines.push(`Last backup ${relTime(s.lastSuccess)}`);
     if (s.versions) lines.push(`${s.versions} version${s.versions === 1 ? '' : 's'}${s.oldest ? ', oldest ' + new Date(s.oldest * 1000).toLocaleDateString() : ''}`);
     if (j.enabled && j.nextDue && !running && !j.queued) lines.push(j.nextDue <= Date.now() / 1000 ? (j.destAvailable === false ? 'Due — waiting for the drive' : 'Due now')
-      : `${s.lastRun ? 'Next' : 'First backup'} ${relTime(j.nextDue)}`);
+      : `${s.lastRun ? 'Next' : 'First backup'} <span class="bk-count" data-due="${j.nextDue}">${bkDueText(j.nextDue)}</span>`);
     if (s.storeBytes != null) {
       const files = s.lastResult && s.lastResult.bytes;
       const saved = files && s.storeBytes < files ? Math.round(100 * (1 - s.storeBytes / files)) : 0;
@@ -82,7 +90,7 @@ function bkRenderJobs() {
       <div class="bk-job-main">
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
-        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.map(esc).join(' · ') : ''}</div>
+        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}</div>
         ${bkSpaceBar(j)}
         ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}

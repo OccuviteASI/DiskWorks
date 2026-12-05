@@ -336,7 +336,7 @@ am.stop.set()
 shutil.rmtree(tmpm, ignore_errors=True)
 
 # -- tray tooltip and the failure alert (0.8.4) -------------------------------------------------------------------
-check(B._dur(20) == "less than a minute" and B._dur(23 * 60) == "23 min" and B._dur(3900) == "1h 05m" and B._dur(3 * 86400) == "3 days", "durations")
+check(B._dur(20) == "20 s" and B._dur(125) == "2 min 05 s" and B._dur(179) == "2 min 59 s" and B._dur(23 * 60) == "23 min" and B._dur(3900) == "1h 05m" and B._dur(3 * 86400) == "3 days", "durations")
 tmpa = tempfile.mkdtemp(prefix="dwalert-")
 try:
     os.makedirs(os.path.join(tmpa, "state"))

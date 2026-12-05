@@ -4,6 +4,11 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.9 - 2026-12-05
+
+- When the next backup is less than 3 minutes away, its countdown goes to the second: "First backup
+  in 2 min 05 s", "in 45 s", "now", on the backup's card and in the tray icon's tooltip.
+
 ## 0.8.8 - 2026-12-04
 
 - A backup whose destination drive is unplugged now says so on its card (**Drive not connected**,
