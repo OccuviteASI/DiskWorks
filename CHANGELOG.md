@@ -4,6 +4,15 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.16 - 2026-12-05
+
+- **Each backup has its own log**, under **Details** on its card (every card has *Details* now, not
+  only while it runs): when it ran and why, what it stored, skipped files, thinning, errors, setting
+  changes — the last 60 entries, kept across restarts. While it runs, its progress shows above the
+  log. The shared *Backup log* box at the bottom of the tab is gone.
+- Backup messages that belong to no one backup (a restore from *Open a backup*, a failed schedule
+  check, a deleted backup) go to the main **Log** tab; the individual backups' entries do not.
+
 ## 0.8.15 - 2026-12-05
 
 - With no backups set up, the Backup tab shows no card, only its two buttons, which are now icons:

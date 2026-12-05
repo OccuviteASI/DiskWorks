@@ -557,3 +557,6 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-ib.bk-skip { color: var(--accent); border-color: var(--accent); }
 .bk-ib-lg { width: 40px; height: 40px; border-radius: 11px; }
 .bk-toolbar { gap: 8px; }
+.bk-log { margin-top: 8px; max-height: 260px; overflow: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.bk-log-head { font-family: inherit; font-weight: 700; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.bk-prog-live:empty + .bk-log { margin-top: 0; }

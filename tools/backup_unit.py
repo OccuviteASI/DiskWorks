@@ -155,7 +155,7 @@ class FakeApp:
         self.helper = None
 
     def info(self, m):
-        pass
+        self.lines = getattr(self, "lines", []) + [m]
 
     def current_inventory(self):
         return {"disks": []}
@@ -214,6 +214,9 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
         ev = wait(svc)
         st = svc.job(jid)["state"]
         check(not st.get("lastError") and st.get("versions") == 1, f"[{tag}] first backup ({ev[-1]})")
+        check(not any(job["name"] in m for m in getattr(app, "lines", [])), f"[{tag}] the backup's run is not in the main Log tab")
+        log = st.get("log") or []
+        check(any("backup started" in e["msg"] for e in log) and any("backed up" in e["msg"] for e in log), f"[{tag}] the backup's own log has the run ({len(log)} entries)")
         res = st["lastResult"]
         check(res["files"] == 3, f"[{tag}] 3 files, exclusions applied ({res['files']})")
         up1 = res["uploaded"]
@@ -297,6 +300,11 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
                 check(b"hello hello" not in blob and b"a.txt" not in blob and b"new contents" not in blob, f"[{tag}] no plain names or data stored")
         else:
             o = svc.open_store({"dest": dest, "secret": secret})       # the parent: finds the one store inside
+            vv = svc.versions(o["handle"], True)["versions"]
+            svc.enqueue({"kind": "restore", "handle": o["handle"], "sid": vv[0]["id"], "items": [{"src": 0, "path": "docs/a.txt"}],
+                         "target": os.path.join(tmp, "out-open"), "conflict": "overwrite"})
+            wait(svc)
+            check(any(m.startswith("Backup: Restored") for m in getattr(app, "lines", [])), f"[{tag}] a restore from Open a backup goes to the main Log tab")
             check(o.get("handle") and len(svc.versions(o["handle"], True)["versions"]) == 2, f"[{tag}] Open a backup finds the store")
         if dest.get("kind") == "folder" and not encrypt:
             # plug-in trigger: the drive goes away, comes back, the last backup is over an hour old -> a backup starts

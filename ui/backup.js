@@ -93,8 +93,8 @@ function bkRenderJobs() {
       <div class="bk-job-main">
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
-        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}</div>
-        <div class="bk-prog hidden" data-job="${esc(j.id)}"></div>
+        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}${running ? '' : ` · <button type="button" class="bk-mini-btn" data-act="details">${BK.details.has(j.id) ? 'Hide details' : 'Details'}</button>`}</div>
+        <div class="bk-prog${BK.details.has(j.id) ? '' : ' hidden'}" data-job="${esc(j.id)}"><div class="bk-prog-live"></div>${bkLogHtml(s.log)}</div>
         ${running ? '' : bkSpaceBar(j)}
         ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
@@ -164,8 +164,7 @@ $('#bkJobs').addEventListener('click', async e => {
   }
   else if (b.dataset.act === 'details') {
     BK.details.has(id) ? BK.details.delete(id) : BK.details.add(id);
-    b.textContent = BK.details.has(id) ? 'Hide details' : 'Details';
-    if (BK.lastState) bkRenderState(BK.lastState);
+    bkRenderJobs();
   }
 });
 
@@ -271,9 +270,9 @@ function bkProgHtml(st, inCard) {
 function bkRenderState(st) {
   BK.lastState = st;
   const top = $('#bkRun');
-  document.querySelectorAll('.bk-prog').forEach(el => { if (!st || !st.running || el.dataset.job !== st.job) { el.innerHTML = ''; el.classList.add('hidden'); } });
+  document.querySelectorAll('.bk-prog').forEach(el => { if (!st || !st.running || el.dataset.job !== st.job) { const l = el.querySelector('.bk-prog-live'); if (l) l.innerHTML = ''; } });
   if (!st || !st.running) { top.classList.add('hidden'); top.innerHTML = ''; return; }
-  const slot = st.job ? document.querySelector(`.bk-prog[data-job="${CSS.escape(st.job)}"]`) : null;
+  const slot = st.job ? document.querySelector(`.bk-prog[data-job="${CSS.escape(st.job)}"] .bk-prog-live`) : null;
   const mini = st.job ? document.querySelector(`.bk-mini[data-job="${CSS.escape(st.job)}"]`) : null;
   if (mini) {
     const pct = st.bytesTotal ? Math.min(100, 100 * st.bytes / st.bytesTotal) : (st.filesTotal ? 100 * st.files / st.filesTotal : 0);
@@ -282,39 +281,27 @@ function bkRenderState(st) {
     mini.title = st.phase || '';
   }
   if (slot) {
-    const open = BK.details.has(st.job);
-    slot.innerHTML = open ? bkProgHtml(st, true) : ''; slot.classList.toggle('hidden', !open);
+    slot.innerHTML = BK.details.has(st.job) ? bkProgHtml(st, true) : '';
     top.classList.add('hidden'); top.innerHTML = '';
   } else {
     top.innerHTML = bkProgHtml(st, false); top.classList.remove('hidden');
   }
 }
 
+/* each backup's own log, newest first, inside its Details */
+function bkLogHtml(log) {
+  const rows = (log || []).slice().reverse();
+  if (!rows.length) return '<div class="bk-log"><div class="hint">No log entries yet.</div></div>';
+  return `<div class="bk-log"><div class="bk-log-head">Log</div>${rows.map(e => `<div class="bk-ev ${esc(e.type)}"><span class="soft">${esc(new Date(e.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</span>  ${esc(e.msg)}</div>`).join('')}</div>`;
+}
 function bkRenderEvents(evs) {
-  const box = $('#bkEvents');
+  let reload = false;
   for (const e of evs) {
-    const d = document.createElement('div');
-    d.className = 'bk-ev ' + e.type;
-    d.textContent = `${fmtWhen(e.t)}  ${e.msg}`;
-    box.prepend(d);
-    if (e.type === 'done' || e.type === 'error') { toast(e.msg, 6000); }
+    if (e.type === 'done' || e.type === 'error') toast(e.msg, 6000);
+    if (e.job && BK.details.has(e.job)) reload = true;
   }
-  while (box.children.length > 60) box.lastChild.remove();
-  bkLogPaint();
+  if (reload) { clearTimeout(BK.logTimer); BK.logTimer = setTimeout(bkLoad, 600); }    // the open log shows the new entries
 }
-/* the backup log stays folded unless opened (remembered) */
-function bkLogPaint() {
-  const n = $('#bkEvents').children.length, open = !!S.settings.bkLogOpen;
-  $('#bkLogBox').classList.toggle('hidden', !n);
-  $('#bkEvents').classList.toggle('hidden', !open);
-  $('#bkLogArrow').textContent = open ? '▾' : '▸';
-  $('#bkLogCount').textContent = n ? `(${n})` : '';
-}
-$('#bkLogToggle').onclick = () => {
-  S.settings.bkLogOpen = !S.settings.bkLogOpen;
-  api('/api/settings', { patch: { bkLogOpen: S.settings.bkLogOpen } });
-  bkLogPaint();
-};
 
 async function bkPoll() {
   clearTimeout(BK.timer);

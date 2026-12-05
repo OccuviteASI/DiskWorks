@@ -420,7 +420,7 @@ class Backup:
             else:
                 self.jobs.append(nj)
             self._save()
-        self.app.info(f"Backup job saved: {name} → {bd.describe(nj['dest'])}")
+        self._ev("info", f"Settings saved ({bd.describe(nj['dest'])}, {schedule_text(nj).lower()})", job=nj["id"])
         return {"ok": True, "job": self.public(nj)}
 
     def destroy(self, jid: str) -> dict:
@@ -509,7 +509,7 @@ class Backup:
                 j["id"] = secrets.token_hex(5)
             self.jobs.append(j)
             self._save()
-        self.app.info(f"Backup added back: {j['name']}")
+        self._ev("info", "Added back (removed earlier with its data kept)", job=j["id"])
         return {"ok": True, "job": self.public(j)}
 
     def set_enabled(self, jid: str, on: bool) -> dict:
@@ -573,7 +573,7 @@ class Backup:
         with self.lock:
             self.jobs.append(j)
             self._save()
-        self.app.info(f"Backup added from {bd.describe(o['cfg'])}: {j['name']}")
+        self._ev("info", f"Added from an existing backup at {bd.describe(o['cfg'])}", job=j["id"])
         return {"ok": True, "job": self.public(j), "missing": missing}
 
     # -- destinations / stores -----------------------------------------------------------------------
@@ -798,8 +798,22 @@ class Backup:
             finally:
                 self.state = {**self.state, "running": False, "finished": time.time()}
 
-    def _ev(self, kind: str, msg: str, **kw) -> None:
-        self.events.push({"type": kind, "msg": msg, "t": time.time(), **kw})
+    def _ev(self, kind: str, msg: str, job=None, **kw) -> None:
+        """An event for the page (toasts) and, when it belongs to a backup, that backup's own log
+        (the last 60 entries, kept in its state; shown under the card's Details)."""
+        # job=False: about no backup, even while one runs
+        jid = None if job is False else (job or (self.state.get("job") if self.state.get("running") else None))
+        ev = {"type": kind, "msg": msg, "t": time.time(), "job": jid, **kw}
+        self.events.push(ev)
+        if not jid:
+            self.app.info(f"Backup: {msg}")       # not about one backup (e.g. Open a backup): the Log tab
+        if jid:
+            with self.lock:
+                j = next((x for x in self.jobs if x["id"] == jid), None)
+                if j is not None:
+                    log = j.setdefault("state", {}).setdefault("log", [])
+                    log.append({"t": ev["t"], "type": kind, "msg": msg})
+                    del log[:-60]
 
     def _progress(self, **kw) -> None:
         self.state.update(kw)
@@ -814,7 +828,7 @@ class Backup:
             try:
                 self._tick()
             except Exception as e:
-                self.app.info(f"Backup schedule check failed: {e}")
+                self._ev("error", f"the schedule check failed: {e}", job=False)
             self.app.stop.wait(20)
 
     def _fresh_drives(self, force: bool = False) -> None:
@@ -850,7 +864,7 @@ class Backup:
                 self.enqueue({"kind": "backup", "job": j["id"], "why": "schedule"})
             elif (j.get("schedule") or {}).get("onConnect") and was is False and \
                     now - max(float(st.get("lastSuccess") or 0), float(st.get("lastCancel") or 0)) > CONNECT_GAP:
-                self._ev("info", f"{j['name']}: the destination drive was connected")
+                self._ev("info", f"{j['name']}: the destination drive was connected", job=j["id"])
                 self.enqueue({"kind": "backup", "job": j["id"], "why": "connected"})
 
     # -- backup ------------------------------------------------------------------------------------------
@@ -898,7 +912,6 @@ class Backup:
                    f"{_size(result['uploaded'])} new data stored" + (f"; {pruned} old version(s) removed" if pruned else "")
                    + (f"; {result['skippedCount']} item(s) could not be read" if result.get("skippedCount") else ""))
             self._ev("done", msg)
-            self.app.info(msg)
             if j.get("notify", True) and (task.get("why") in ("connected",) or result.get("skippedCount")):
                 self._notify(msg + (" You can disconnect the drive." if task.get("why") == "connected" else ""))
         except _Cancelled:
@@ -908,7 +921,6 @@ class Backup:
         except Exception as e:
             st["lastError"] = str(e)
             self._ev("error", f"{j['name']}: backup failed: {e}")
-            self.app.info(f"Backup '{j['name']}' failed: {e}")
             if j.get("notify", True):
                 self._notify(f"Backup '{j['name']}' failed: {e}")
                 if not st.get("alerted"):          # one alert per backup until it works again
