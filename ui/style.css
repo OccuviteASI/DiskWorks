@@ -582,3 +582,4 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 }
 /* the mode cards' narrow layouts (the base .modes rule above came after the original media queries) */
 @media (max-width: 1180px) { .modes { grid-template-columns: 1fr 1fr; } }
+.notes-auto { margin-left: auto; margin-right: 10px; font-size: 12px; }

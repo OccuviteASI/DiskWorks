@@ -363,7 +363,32 @@ async function afterUpdateNotice() {
   const from = S.settings.updatedFrom; if (!from) return;
   api('/api/settings', { patch: { updatedFrom: null } });
   delete S.settings.updatedFrom;
-  if (from !== S.status?.version) { toast(`Updated from ${from} to ${S.status?.version}`, 5000); showNotes(); }
+  if (from !== S.status?.version) { toast(`Updated from ${from} to ${S.status?.version}`, 5000); await showNotes(); notesAutoClose(30); }
+}
+/* After an update, What's new closes by itself after `secs` seconds unless someone uses it (moves over it,
+   scrolls, clicks, types). The countdown starts only once the window is actually showing, so an update
+   made while DiskWorks sat in the tray still shows its notes when the window is opened. */
+function notesAutoClose(secs) {
+  const dlg = $('#dlgNotes'), note = $('#notesAuto');
+  let left = secs, timer = null;
+  const stop = () => { clearInterval(timer); timer = null; note.classList.add('hidden'); events.forEach(ev => dlg.removeEventListener(ev, stop)); document.removeEventListener('visibilitychange', start); window.removeEventListener('focus', start); };
+  const events = ['pointermove', 'wheel', 'keydown', 'pointerdown', 'focusin'];
+  const tick = () => {
+    left -= 1;
+    if (!dlg.open) return stop();
+    if (left <= 0) { stop(); closeDlg('#dlgNotes'); return; }
+    note.textContent = `Closes in ${left} s`;
+  };
+  function start() {
+    if (timer || !dlg.open || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    note.textContent = `Closes in ${left} s`; note.classList.remove('hidden');
+    timer = setInterval(tick, 1000);
+    setTimeout(() => events.forEach(ev => dlg.addEventListener(ev, stop, { once: true })), 400);   // ignore the pointer resting where the dialog opened
+  }
+  dlg.addEventListener('close', stop, { once: true });
+  document.addEventListener('visibilitychange', start);
+  window.addEventListener('focus', start);
+  start();
 }
 function wireUpdates() {
   const save = async patch => { await api('/api/settings', { patch }); Object.assign(S.settings, patch); await updLoad(); };

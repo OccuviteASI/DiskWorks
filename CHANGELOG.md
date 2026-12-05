@@ -4,6 +4,13 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.20 - 2026-12-05
+
+- After an update, *What's new* closes by itself after 30 seconds ("Closes in … s" in its title
+  bar) unless you use it — move over it, scroll, click or type and it stays open. After an update
+  made while DiskWorks was in the tray, the 30 seconds start when you open the window. Opened by
+  hand (the version number), it stays until you close it.
+
 ## 0.8.19 - 2026-12-05
 
 - **A skipped backup continues where it stopped**, the first one included. While a backup runs,
