@@ -177,6 +177,7 @@ class Backup:
         self.cache_dir = os.path.join(app.sd, "backup-cache")
         self.events = app.log.__class__(3000)
         self.lock = threading.RLock()
+        self.removed: list[dict] = []          # jobs removed with their data kept (Add back)
         self.jobs: list[dict] = self._load()
         self.queue: list[dict] = []
         self.qcv = threading.Condition(self.lock)
@@ -195,6 +196,7 @@ class Backup:
             with open(self.file, encoding="utf-8") as f:
                 data = json.load(f)
             jobs = [j for j in data.get("jobs", []) if isinstance(j, dict) and j.get("id")]
+            self.removed = [j for j in data.get("removed", []) if isinstance(j, dict) and j.get("id")]
             if int(data.get("version") or 1) < 2:
                 # 0.8.5 set "Smaller" on every job it saved without being asked; 0.8.6 defaults to Standard
                 for j in jobs:
@@ -209,7 +211,7 @@ class Backup:
             tmp = self.file + ".tmp"
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"version": 2, "jobs": self.jobs}, f, indent=1)
+                json.dump({"version": 2, "jobs": self.jobs, "removed": self.removed[-30:]}, f, indent=1)
             os.replace(tmp, self.file)
             try:
                 os.chmod(self.file, 0o600)
@@ -281,6 +283,10 @@ class Backup:
                                                          "conflict": str(b.get("conflict") or "rename")}),
             "/api/backup/pin": lambda: self.pin(str(b.get("handle")), str(b.get("sid")), bool(b.get("on"))),
             "/api/backup/destroy": lambda: self.destroy(str(b.get("id"))),
+            "/api/backup/readd": lambda: self.readd(str(b.get("id"))),
+            "/api/backup/enable": lambda: self.set_enabled(str(b.get("id")), bool(b.get("on"))),
+            "/api/backup/forgetremoved": lambda: self.forget_removed(str(b.get("id"))),
+            "/api/backup/adopt": lambda: self.adopt(str(b.get("handle")), str(b.get("name") or "")),
             "/api/backup/forget": lambda: self.enqueue({"kind": "forget", "handle": str(b.get("handle")), "sids": [str(s) for s in b.get("sids") or []]}),
             "/api/backup/check": lambda: self.enqueue({"kind": "check", "handle": str(b.get("handle")), "full": bool(b.get("full"))}),
             "/api/backup/pick": lambda: self.pick(str(b.get("what") or "folder")),
@@ -332,6 +338,9 @@ class Backup:
         return {"jobs": jobs, "state": self.state, "volumes": sources, "places": places, "disks": disks,
                 "autostart": auto, "helper": bool(self.app.helper_ready()), "excludes": br.DEFAULT_EXCLUDES,
                 "opened": [{"handle": k, "label": v["label"]} for k, v in self.opened.items() if k.startswith("open:")],
+                "removed": [{"id": r["id"], "name": r["name"], "destText": bd.describe(r.get("dest") or {}), "removedAt": r.get("removedAt"),
+                             "versions": (r.get("state") or {}).get("versions"), "sources": [s.get("label") or s.get("path") for s in r.get("sources", [])]}
+                            for r in reversed(self.removed)],
                 "crypto": _has_crypto(), "smb": _has("smbclient"), "sftp": _has("paramiko")}
 
     # -- jobs ---------------------------------------------------------------------------------------
@@ -484,8 +493,88 @@ class Backup:
             self.queue = [t for t in self.queue if t.get("job") != jid]
             self.jobs.remove(j)
             self.opened.pop("job:" + jid, None)
+            self.removed = [x for x in self.removed if x["id"] != jid] + [{**j, "removedAt": time.time()}]
             self._save()
         return {"ok": True, "kept": bd.describe(bd.sub(j["dest"], j["store"]))}
+
+    def readd(self, jid: str) -> dict:
+        """Add back a backup that was removed with its data kept: the same job, settings and history."""
+        with self.lock:
+            j = next((x for x in self.removed if x["id"] == jid), None)
+            if not j:
+                raise RuntimeError("That removed backup is not in the list any more.")
+            self.removed.remove(j)
+            j = {k: v for k, v in j.items() if k != "removedAt"}
+            if any(x["id"] == j["id"] for x in self.jobs):
+                j["id"] = secrets.token_hex(5)
+            self.jobs.append(j)
+            self._save()
+        self.app.info(f"Backup added back: {j['name']}")
+        return {"ok": True, "job": self.public(j)}
+
+    def set_enabled(self, jid: str, on: bool) -> dict:
+        """Pause / resume a backup's schedule (Back up now keeps working)."""
+        with self.lock:
+            j = self.job(jid)
+            j["enabled"] = bool(on)
+            self._save()
+        return {"ok": True, "enabled": j["enabled"]}
+
+    def forget_removed(self, jid: str) -> dict:
+        with self.lock:
+            self.removed = [x for x in self.removed if x["id"] != jid]
+            self._save()
+        return {"ok": True}
+
+    def adopt(self, handle: str, name: str = "") -> dict:
+        """Make a backup opened with Open a backup into a backup job of this computer: it continues in the
+        same backup folder (its versions stay), backing up what its newest version backed up."""
+        o = self.opened.get(handle)
+        if not o or not o.get("cfg"):
+            raise RuntimeError("Open the backup again first.")
+        repo = o["repo"]
+        cfg = dict(o["cfg"])
+        kind = cfg.get("kind") or "folder"
+        if kind == "folder":
+            parent, store = os.path.dirname(os.path.normpath(cfg["path"])), os.path.basename(os.path.normpath(cfg["path"]))
+            cfg["path"] = parent
+            cfg["vol"] = volume_of(parent, self._roots())
+        elif kind == "s3":
+            parts = str(cfg.get("prefix") or "").strip("/").split("/")
+            store, cfg["prefix"] = parts[-1], "/".join(parts[:-1])
+        else:
+            raw = str(cfg.get("path") or "").replace("\\", "/")
+            lead = "/" if raw.startswith("/") else ""
+            parts = [p for p in raw.split("/") if p]
+            store, cfg["path"] = parts[-1], lead + "/".join(parts[:-1])
+        if any(x.get("store") == store and bd.describe(x["dest"]) == bd.describe(cfg) for x in self.jobs):
+            raise RuntimeError("This backup is already in your list.")
+        snaps = repo.snapshots()
+        newest = repo.read_snapshot(snaps[0]["id"]) if snaps else {}
+        sources, missing = [], []
+        roots = self._roots()
+        for s in newest.get("sources", []):
+            if s.get("type") == "image":
+                sources.append({k: s.get(k) for k in ("type", "disk", "serial", "model", "size", "label")} | {"partNumber": s.get("part")})
+            else:
+                p = s.get("path") or ""
+                sources.append({"type": "path", "path": p, "vol": volume_of(p, roots) if os.path.exists(p) else None, "label": s.get("label") or _label_of(p)})
+                if not os.path.exists(p):
+                    missing.append(p)
+        j = {"id": secrets.token_hex(5), "name": (name or newest.get("job") or store.replace("DiskWorks Backup - ", "")).strip()[:80],
+             "created": time.time(), "store": store, "enabled": True, "sources": sources, "dest": {k: v for k, v in cfg.items() if k != "secret"},
+             "excludes": list(br.DEFAULT_EXCLUDES), "schedule": {"freq": "hourly", "every": 1, "at": "12:00", "day": 0, "onConnect": True},
+             "retention": dict(DEFAULT_POLICY), "encrypt": repo.encrypted, "verify": True, "notify": True, "thinWhenFull": True,
+             "maxBytes": 0, "compression": "standard",
+             **{k: v for k, v in (newest.get("settings") or {}).items() if v is not None},
+             "secret": bd.protect(o.get("secret") or ""), "password": bd.protect(o.get("password") or ""),
+             "state": {"versions": len(snaps), "lastSuccess": snaps[0]["ts"] if snaps else None, "newest": snaps[0]["ts"] if snaps else None,
+                       "oldest": snaps[-1]["ts"] if snaps else None}}
+        with self.lock:
+            self.jobs.append(j)
+            self._save()
+        self.app.info(f"Backup added from {bd.describe(o['cfg'])}: {j['name']}")
+        return {"ok": True, "job": self.public(j), "missing": missing}
 
     # -- destinations / stores -----------------------------------------------------------------------
     def _roots(self) -> list[dict]:
@@ -561,7 +650,7 @@ class Backup:
             raise RuntimeError("There is no DiskWorks backup there.")
         repo.open()
         handle = f"open:{secrets.token_hex(4)}"
-        self.opened[handle] = {"repo": repo, "label": bd.describe(cfg), "snaps": None, "info": {}}
+        self.opened[handle] = {"repo": repo, "label": bd.describe(cfg), "snaps": None, "info": {}, "cfg": cfg, "secret": secret, "password": password}
         return {"ok": True, "handle": handle, "label": bd.describe(cfg), "encrypted": repo.encrypted}
 
     def close_store(self, handle: str) -> dict:
@@ -1180,6 +1269,8 @@ class Runner:
         self.svc._progress(phase="Saving the version", current="")
         snap = {"v": 1, "ts": t0, "time": br.now_iso(), "job": self.job["name"], "jobId": self.job["id"], "host": socket.gethostname(),
                 "kind": "backup", "sources": sources, "entries": entries,
+                # the job's settings (never passwords), so Open a backup -> Add as a backup gets them back
+                "settings": {k: self.job.get(k) for k in ("excludes", "schedule", "retention", "compression", "verify", "notify", "thinWhenFull", "maxBytes")},
                 "stats": {**self.stats, "skipped": self.skipped_count, "seconds": round(time.time() - t0, 1)}, "skipped": self.skipped}
         sid = self.repo.write_snapshot(snap)
         self.repo.save_known()

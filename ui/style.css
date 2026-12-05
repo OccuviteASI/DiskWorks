@@ -546,3 +546,12 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-rmopt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .bk-rmopt input { margin-top: 3px; }
 .bk-rmopt b { display: block; font-size: 14px; } .bk-rmopt .hint { display: block; margin-top: 2px; }
+.bk-removed { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.bk-job-btns { align-items: center; gap: 4px; }
+.bk-ib { width: 34px; height: 34px; display: inline-grid; place-items: center; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; padding: 0; }
+.bk-ib:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.bk-ib:disabled { opacity: .4; cursor: default; }
+.bk-ib.primary { background: var(--accent-grad); color: #fff; border-color: transparent; }
+.bk-ib.primary:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+.bk-ib.on { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.bk-ib.bk-skip { color: var(--accent); border-color: var(--accent); }

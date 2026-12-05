@@ -4,6 +4,19 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.14 - 2026-12-05
+
+- **Add a removed backup back.** A backup removed with its data kept goes to **Removed backups**
+  (top of the Backup tab); *Add back* restores it exactly as it was — what, where, when, saved
+  passwords and its versions — and it carries on where it left off.
+- **Open a backup → Add as a backup on this computer**: a backup made on another computer (or
+  removed earlier) becomes a backup here again, continuing in the same backup folder with its
+  versions; what it backs up and its settings come from its newest version (each version now
+  records its backup's settings, never passwords).
+- The backup card's buttons are icons (back up now, pause / resume, restore, edit, more), with
+  their names on hover. **Pause / resume** on the card turns that backup's schedule off and on;
+  *Back up now* still works while it is paused. While a backup runs, the first icon skips it.
+
 ## 0.8.13 - 2026-12-05
 
 - *Remove this backup job* and *Stop and delete this backup* are one item again, **Remove this

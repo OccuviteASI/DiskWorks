@@ -37,6 +37,10 @@ async function bkLoad() {
   if (r.error) { $('#bkError').textContent = r.error; $('#bkError').classList.remove('hidden'); return; }
   $('#bkError').classList.add('hidden');
   BK.ov = r;
+  const nr = (r.removed || []).length;
+  $('#bkRemovedBtn').textContent = `Removed backups (${nr})`;
+  $('#bkRemovedBtn').classList.toggle('hidden', !nr);
+  if ($('#dlgBkRemoved').open) bkRemovedRender();
   bkRenderJobs();
   bkRenderState(r.state);
 }
@@ -97,11 +101,12 @@ function bkRenderJobs() {
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
       </div>
       <div class="bk-job-btns">
-        ${running ? `<button class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button>`
-          : `<button class="btn primary small" data-act="run" ${j.queued ? 'disabled' : ''}>Back up now</button>`}
-        <button class="btn small" data-act="restore" ${s.versions || s.lastSuccess ? '' : 'disabled'}>Restore…</button>
-        <button class="btn small" data-act="edit">Edit</button>
-        <button class="btn small" data-act="more" title="More">⋯</button>
+        ${running ? bkIconBtn('skip', st.kind === 'backup' ? 'Skip this backup' : 'Cancel', 'bk-skip')
+          : bkIconBtn('backup', j.queued ? 'Waiting to start' : 'Back up now', 'primary', 'data-act="run"' + (j.queued ? ' disabled' : ''))}
+        ${bkIconBtn(j.enabled ? 'pause' : 'play', j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups', j.enabled ? '' : 'on', 'data-act="toggle"')}
+        ${bkIconBtn('restore', 'Restore…', '', 'data-act="restore"' + (s.versions || s.lastSuccess ? '' : ' disabled'))}
+        ${bkIconBtn('edit', 'Edit', '', 'data-act="edit"')}
+        ${bkIconBtn('more', 'More', '', 'data-act="more"')}
       </div></div>`;
   }).join('');
   if (BK.lastState) bkRenderState(BK.lastState);
@@ -126,6 +131,20 @@ function bkSpaceBar(j) {
     </div></div>`;
 }
 
+/* card buttons are icons; the label is the tooltip and the accessible name */
+const BK_ICONS = {
+  backup: '<path d="M12 15V4m0 0L8 8m4-4 4 4M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  restore: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5L8 5.5z" fill="currentColor"/>',
+  skip: '<path d="M6 5.5v13l9-6.5-9-6.5z" fill="currentColor"/><path d="M18 5v14"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
+};
+function bkIconBtn(icon, label, cls = '', attrs = '') {
+  return `<button type="button" class="bk-ib ${cls}" title="${esc(label)}" aria-label="${esc(label)}" ${attrs}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BK_ICONS[icon]}</svg></button>`;
+}
+
 $('#bkJobs').addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const id = b.closest('.bk-job').dataset.id;
@@ -134,6 +153,11 @@ $('#bkJobs').addEventListener('click', async e => {
   else if (b.dataset.act === 'edit') bkEdit(j);
   else if (b.dataset.act === 'restore') bkOpenRestore('job:' + id, j.name);
   else if (b.dataset.act === 'more') bkMore(b, j);
+  else if (b.dataset.act === 'toggle') {
+    const x = await api('/api/backup/enable', { id, on: !j.enabled });
+    if (x.error) toast(x.error, 6000); else toast(j.enabled ? `Scheduled backups of “${j.name}” are paused (Back up now still works)` : `Scheduled backups of “${j.name}” are on again`, 4500);
+    bkLoad();
+  }
   else if (b.dataset.act === 'details') {
     BK.details.has(id) ? BK.details.delete(id) : BK.details.add(id);
     b.textContent = BK.details.has(id) ? 'Hide details' : 'Details';
@@ -144,8 +168,7 @@ $('#bkJobs').addEventListener('click', async e => {
 function bkMore(btn, j) {
   document.querySelectorAll('.ctx').forEach(c => c.remove());
   const m = document.createElement('div'); m.className = 'ctx';
-  m.innerHTML = `<button data-k="pause">${j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups'}</button>
-    <button data-k="check">Check the backup<span class="why">Confirms every version's data is at the destination</span></button>
+  m.innerHTML = `    <button data-k="check">Check the backup<span class="why">Confirms every version's data is at the destination</span></button>
     <button data-k="full">Verify every byte<span class="why">Reads all stored data back and checks it (slow on cloud storage)</span></button>
     <button data-k="del">Remove this backup…<span class="why">Keep or delete the backed-up data at the destination</span></button>`;
   document.body.appendChild(m);
@@ -156,11 +179,33 @@ function bkMore(btn, j) {
   setTimeout(() => document.addEventListener('mousedown', out, true));
   m.onclick = async ev => {
     const k = ev.target.closest('button')?.dataset.k; if (!k) return; close();
-    if (k === 'pause') { const job = JSON.parse(JSON.stringify(j)); job.enabled = !j.enabled; const x = await api('/api/backup/save', { job }); if (x.error) toast(x.error, 6000); bkLoad(); }
-    else if (k === 'check' || k === 'full') { const x = await api('/api/backup/check', { handle: 'job:' + j.id, full: k === 'full' }); if (x.error) toast(x.error, 6000); else bkPollSoon(); }
+    if (k === 'check' || k === 'full') { const x = await api('/api/backup/check', { handle: 'job:' + j.id, full: k === 'full' }); if (x.error) toast(x.error, 6000); else bkPollSoon(); }
     else if (k === 'del') bkRemoveOpen(j);
   };
 }
+
+/* --- removed backups: add back ---------------------------------------------------------------------------- */
+function bkRemovedRender() {
+  const list = (BK.ov && BK.ov.removed) || [];
+  $('#bkRemovedList').innerHTML = list.length ? list.map(r => `<div class="bk-src" data-id="${esc(r.id)}">
+      <span class="grow"><b>${esc(r.name)}</b><span class="hint">${esc((r.sources || []).join(', '))} → ${esc(r.destText)}${r.versions ? ' · ' + r.versions + ' version' + (r.versions === 1 ? '' : 's') : ''}${r.removedAt ? ' · removed ' + relTime(r.removedAt) : ''}</span></span>
+      <button class="btn small primary" data-readd="${esc(r.id)}">Add back</button>
+      <button class="icon-btn small" data-forget="${esc(r.id)}" title="Take it off this list (the data stays at the destination)">✕</button></div>`).join('')
+    : '<p class="hint">None.</p>';
+}
+$('#bkRemovedBtn').onclick = () => { bkRemovedRender(); openDlg('#dlgBkRemoved'); };
+$('#bkRemovedList').addEventListener('click', async e => {
+  const a = e.target.closest('[data-readd]'), f = e.target.closest('[data-forget]');
+  if (a) {
+    const x = await api('/api/backup/readd', { id: a.dataset.readd });
+    if (x.error) { toast(x.error, 6000); return; }
+    toast(`“${x.job.name}” is back`, 4000);
+    await bkLoad();
+    if (!(BK.ov.removed || []).length) closeDlg('#dlgBkRemoved');
+  } else if (f) {
+    await api('/api/backup/forgetremoved', { id: f.dataset.forget }); await bkLoad();
+  }
+});
 
 /* --- remove a backup: keep its data, or stop it and delete the data too ------------------------------------ */
 function bkRemoveOpen(j) {
@@ -193,7 +238,7 @@ $('#bkRmGo').onclick = async () => {
   } else {
     const x = await api('/api/backup/delete', { id: j.id });
     closeDlg('#dlgBkRemove');
-    if (x.error) toast(x.error, 6000); else toast('Backup removed; its data stays at the destination', 5000);
+    if (x.error) toast(x.error, 6000); else toast('Backup removed; its data stays at the destination. Removed backups (at the top) can add it back.', 6000);
     bkLoad();
   }
 };
@@ -605,6 +650,7 @@ $('#bkEdSave').onclick = async () => {
 /* --- restore -------------------------------------------------------------------------------------------- */
 async function bkOpenRestore(handle, label) {
   BK.handle = handle; BK.sid = null; BK.src = -1; BK.path = ''; BK.sel.clear(); BK.versions = [];
+  $('#bkRsAdopt').classList.toggle('hidden', !handle.startsWith('open:'));
   $('#bkRsTitle').textContent = `Restore from “${label}”`;
   $('#bkRsVers').innerHTML = '<p class="hint">Loading the versions…</p>';
   $('#bkRsBrowse').innerHTML = '';
@@ -709,6 +755,14 @@ $('#bkRsAll').onclick = () => {
   if (BK.browse && BK.src < 0) BK.browse.sources.forEach(s => BK.sel.set(`${s.index}|`, { src: s.index, path: '' }));
   else if (BK.browse) BK.browse.items.forEach(it => BK.sel.set(`${BK.src}|${it.path}`, { src: BK.src, path: it.path }));
   bkBrowse(BK.src, BK.path);
+};
+$('#bkRsAdopt').onclick = async () => {
+  const x = await api('/api/backup/adopt', { handle: BK.handle });
+  if (x.error) { toast(x.error, 6000); return; }
+  closeDlg('#dlgRestore');
+  await bkLoad();
+  toast(x.missing && x.missing.length ? `Added “${x.job.name}”. Some of what it backed up is not on this computer (${x.missing.slice(0, 2).join(', ')}${x.missing.length > 2 ? '…' : ''}): click Edit to choose what to back up here.`
+    : `Added “${x.job.name}”; it continues in the same backup with its versions.`, 8000);
 };
 $('#bkRsGo').onclick = async () => {
   const tf = $('#bkRsTarget').value === 'folder';

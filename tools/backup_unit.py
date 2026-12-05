@@ -318,6 +318,30 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
             check(any(t.get("why") == "connected" for t in svc.queue) or svc.state.get("why") == "connected", f"[{tag}] connected after an hour: backup starts")
             wait(svc)
             check(svc.job(jid)["state"].get("lastSuccess", 0) > time.time() - 60, f"[{tag}] connected backup ran")
+        # remove keeping the data -> add back (same job, history) ; and adopt the store via Open a backup
+        if dest.get("kind") == "folder":
+            before = svc.job(jid)
+            svc.delete_job(jid)
+            check(not any(x["id"] == jid for x in svc.jobs) and svc.removed and svc.removed[-1]["id"] == jid, f"[{tag}] removed with data kept: remembered")
+            svc.readd(jid)
+            back = svc.job(jid)
+            check(back["store"] == before["store"] and back["state"].get("versions") == before["state"].get("versions") and not svc.removed,
+                  f"[{tag}] added back with the same backup and history")
+            svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+            ev = wait(svc)
+            check("backed up" in ev[-1] and svc.job(jid)["state"]["versions"] >= before["state"]["versions"], f"[{tag}] added back: backs up into the same versions ({ev[-1][:50]})")
+            # adopt: as if on another computer
+            svc.delete_job(jid)
+            svc.removed.clear()
+            o2 = svc.open_store({"dest": dest, "password": "correct horse" if encrypt else ""})
+            r2 = svc.adopt(o2["handle"])
+            nj = svc.job(r2["job"]["id"])
+            check(nj["store"] == before["store"] and nj["encrypt"] == encrypt and nj["state"]["versions"] >= 2 and not r2["missing"]
+                  and [s["path"] for s in nj["sources"]] == [src], f"[{tag}] Open a backup -> added as a backup (same folder, sources from the newest version)")
+            svc.enqueue({"kind": "backup", "job": nj["id"], "why": "now"})
+            ev = wait(svc)
+            check("backed up" in ev[-1] and "0 bytes new" in ev[-1], f"[{tag}] adopted backup continues: nothing new to store ({ev[-1][-40:]})")
+            jid = nj["id"]
         # stop and delete: every file of this backup's store goes, the job goes, nothing beside it is touched
         store = svc.job(jid)["store"]
         store_cfg = bd.sub(dest, store)
