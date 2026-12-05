@@ -451,8 +451,18 @@ try:
     ev = wait(sr)
     B.Runner._file = real_file
     check("skipped" in ev[-1] and not sr.job(jr)["state"].get("versions"), f"first backup skipped after 10 files ({ev[-1][:50]})")
+    starts = []
+    real_progress = sr._progress
+
+    def watch_progress(**kw):
+        if kw.get("phase") == "Backing up":
+            starts.append((kw.get("bytes"), kw.get("bytesTotal")))
+        real_progress(**kw)
+    sr._progress = watch_progress
     sr.enqueue({"kind": "backup", "job": jr, "why": "now"})
     ev = wait(sr)
+    sr._progress = real_progress
+    check(starts and starts[0] == (10 * 300_000, 30 * 300_000), f"the continued backup starts at 33 %, not 0 % (bytes, total = {starts[:1]})")
     res = sr.job(jr)["state"]["lastResult"]
     check(any("Continuing where the last backup stopped: 10 files" in m for m in ev), f"second run continues: {[m for m in ev if 'Continuing' in m]}")
     check(res["files"] == 30 and res["read"] == 20 * 300_000, f"... reads only the 20 files left ({res['read']:,} bytes read)")

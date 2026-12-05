@@ -261,7 +261,7 @@ $('#bkRmGo').onclick = async () => {
 function bkProgHtml(st, inCard) {
   const pct = st.bytesTotal ? Math.min(100, 100 * st.bytes / st.bytesTotal) : (st.filesTotal ? 100 * st.files / st.filesTotal : 0);
   const el = (Date.now() / 1000 - st.started) || 1;
-  const rate = st.bytes / el;
+  const rate = Math.max(0, st.bytes - (st.bytesBase || 0)) / el;     // speed of this run (a continued one starts ahead)
   const eta = rate > 0 && st.bytesTotal > st.bytes ? (st.bytesTotal - st.bytes) / rate : null;
   const msg = st.bytesTotal ? `${fmtDec(st.bytes)} of ${fmtDec(st.bytesTotal)} (${pct.toFixed(0)} %)` : (st.filesTotal ? `${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()}` : st.phase || '');
   const bits = [];

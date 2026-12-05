@@ -1190,6 +1190,7 @@ class Runner:
         self.cp_path = os.path.join(svc.cache_dir, f"{repo.rid}-{job['id']}.partial.json")
         self.cp_entries: dict[str, list] = {}       # "base\0rel" -> [size, mtime_ns, mode, chunks]
         self.cp_keys: set = set()
+        self.base_bytes = 0
         self.last_cp = time.time()
         self.last_touch = time.time()
         dcfg = job["dest"]
@@ -1259,7 +1260,10 @@ class Runner:
                 todo_bytes += stt
         files_total = sum(1 for p in plan if p[2] in ("f", "i"))
         self.svc._make_room(self.repo, todo_bytes, self.job)
-        self.svc._progress(phase="Backing up", filesTotal=files_total, bytesTotal=todo_bytes, files=0, bytes=0)
+        # a continued backup keeps its percentage: what the skipped run stored counts as done
+        self.base_bytes = resumed_bytes
+        self.svc._progress(phase="Backing up", filesTotal=files_total, bytesTotal=todo_bytes + resumed_bytes, files=0,
+                           bytes=resumed_bytes, bytesBase=resumed_bytes)
         if resumed:
             self.svc._ev("info", f"Continuing where the last backup stopped: {resumed:,} files ({_size(resumed_bytes)}) were already stored")
         self.svc._ev("info", f"{files_total:,} files, {_size(todo_bytes)} new or changed to read")
@@ -1462,7 +1466,7 @@ class Runner:
                     chunks.append(cid)
                     with self.lock:
                         self.stats["read"] += len(data)
-                        self.svc._progress(bytes=self.stats["read"])
+                        self.svc._progress(bytes=self.base_bytes + self.stats["read"])
                     if not self.repo.has(cid):
                         self._submit(cid, data)
         except OSError as e:
@@ -1506,7 +1510,7 @@ class Runner:
             chunks.append(cid)
             with self.lock:
                 self.stats["read"] += n
-                self.svc._progress(bytes=self.stats["read"])
+                self.svc._progress(bytes=self.base_bytes + self.stats["read"])
             if not self.repo.has(cid):
                 self._submit(cid, data)
             pos += n

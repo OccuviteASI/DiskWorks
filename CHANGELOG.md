@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.22 - 2026-12-05
+
+- A skipped backup that continues keeps its percentage (the first one included): skipped at 34 %,
+  it starts again at 34 %, counting what was already stored as done. Speed and time left are
+  worked out from the new reading only.
+
 ## 0.8.21 - 2026-12-05
 
 - A backup's log under *Details* is folded behind **Log (n) ▸**; click it to open or fold it again.
