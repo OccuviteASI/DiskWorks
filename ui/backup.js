@@ -3,7 +3,7 @@
    drive / SMB share / SFTP server / S3 bucket, on a schedule or when the drive is connected, with
    versions thinned out over time, and a restore browser for any version. Backend: dw_backup.py */
 
-const BK = { details: new Set(), ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
+const BK = { logOpen: new Set(), details: new Set(), ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
              browse: null, lastState: null, openCfg: null };
 
 /* "in 2 min 05 s" / "in 45 s" under 3 minutes (ticks every second), else relTime */
@@ -111,7 +111,7 @@ function bkRenderJobs() {
         ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
         <div class="bk-prog-live"></div>
-        ${bkLogHtml(s.log)}
+        ${bkLogHtml(s.log, j.id)}
       </div></div>`;
   }).join('');
   if (BK.lastState) bkRenderState(BK.lastState);
@@ -167,6 +167,10 @@ $('#bkJobs').addEventListener('click', async e => {
     const x = await api('/api/backup/enable', { id, on: !j.enabled });
     if (x.error) toast(x.error, 6000); else toast(j.enabled ? `Scheduled backups of “${j.name}” are paused (Back up now still works)` : `Scheduled backups of “${j.name}” are on again`, 4500);
     bkLoad();
+  }
+  else if (b.dataset.act === 'log') {
+    BK.logOpen.has(id) ? BK.logOpen.delete(id) : BK.logOpen.add(id);
+    bkRenderJobs();
   }
   else if (b.dataset.act === 'details') {
     BK.details.has(id) ? BK.details.delete(id) : BK.details.add(id);
@@ -295,10 +299,14 @@ function bkRenderState(st) {
 }
 
 /* each backup's own log, newest first, inside its Details */
-function bkLogHtml(log) {
+/* folded behind "Log (n) ▸" until opened (remembered per backup while the app runs) */
+function bkLogHtml(log, jid) {
   const rows = (log || []).slice().reverse();
   if (!rows.length) return '<div class="bk-log"><div class="hint">No log entries yet.</div></div>';
-  return `<div class="bk-log"><div class="bk-log-head">Log</div>${rows.map(e => `<div class="bk-ev ${esc(e.type)}"><span class="soft">${esc(new Date(e.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</span>  ${esc(e.msg)}</div>`).join('')}</div>`;
+  const open = BK.logOpen.has(jid);
+  const head = `<button type="button" class="bk-log-head bk-logtoggle" data-act="log">${open ? '▾' : '▸'} Log <span class="soft">(${rows.length})</span></button>`;
+  if (!open) return `<div class="bk-log folded">${head}</div>`;
+  return `<div class="bk-log">${head}${rows.map(e => `<div class="bk-ev ${esc(e.type)}"><span class="soft">${esc(new Date(e.t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</span>  ${esc(e.msg)}</div>`).join('')}</div>`;
 }
 function bkRenderEvents(evs) {
   let reload = false;

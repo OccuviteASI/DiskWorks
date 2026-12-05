@@ -4,6 +4,11 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.21 - 2026-12-05
+
+- A backup's log under *Details* is folded behind **Log (n) ▸**; click it to open or fold it again.
+- The header shows just the DiskWorks logo and name (the description line is gone).
+
 ## 0.8.20 - 2026-12-05
 
 - After an update, *What's new* closes by itself after 30 seconds ("Closes in … s" in its title
