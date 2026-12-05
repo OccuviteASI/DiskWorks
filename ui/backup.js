@@ -147,8 +147,7 @@ function bkMore(btn, j) {
   m.innerHTML = `<button data-k="pause">${j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups'}</button>
     <button data-k="check">Check the backup<span class="why">Confirms every version's data is at the destination</span></button>
     <button data-k="full">Verify every byte<span class="why">Reads all stored data back and checks it (slow on cloud storage)</span></button>
-    <button data-k="del">Remove this backup job<span class="why">The backed-up data stays at the destination (Open a backup can still restore it)</span></button>
-    <button data-k="destroy" class="danger-item">Stop and delete this backup…<span class="why">Stops it if it is running and deletes every version at the destination. Cannot be undone.</span></button>`;
+    <button data-k="del">Remove this backup…<span class="why">Keep or delete the backed-up data at the destination</span></button>`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect();
   m.style.left = Math.min(r.left, window.innerWidth - 300) + 'px'; m.style.top = (r.bottom + 4) + 'px';
@@ -159,18 +158,45 @@ function bkMore(btn, j) {
     const k = ev.target.closest('button')?.dataset.k; if (!k) return; close();
     if (k === 'pause') { const job = JSON.parse(JSON.stringify(j)); job.enabled = !j.enabled; const x = await api('/api/backup/save', { job }); if (x.error) toast(x.error, 6000); bkLoad(); }
     else if (k === 'check' || k === 'full') { const x = await api('/api/backup/check', { handle: 'job:' + j.id, full: k === 'full' }); if (x.error) toast(x.error, 6000); else bkPollSoon(); }
-    else if (k === 'destroy') {
-      const ok = await confirmTyped('Delete this backup?', `<p>This stops “${esc(j.name)}” if it is running, deletes <b>${j.state && j.state.versions === 1 ? 'its only version' : 'all ' + (j.state && j.state.versions ? j.state.versions + ' ' : '') + 'versions'}</b> stored at <b>${esc(j.destText)}</b>${j.state && j.state.storeBytes ? ' (' + fmtDec(j.state.storeBytes) + ')' : ''}, and removes the backup from this list. The files you backed up are not touched. This cannot be undone.</p>`, j.name, 'Delete backup');
-      if (!ok) return;
-      const x = await api('/api/backup/destroy', { id: j.id });
-      if (x.error) toast(x.error, 6000); else { toast('Deleting the backup…'); bkPollSoon(); }
-    }
-    else if (k === 'del') {
-      if (!confirm(`Remove the backup job "${j.name}"?\n\nNothing is deleted at the destination; you can still restore from it with Open a backup.`)) return;
-      const x = await api('/api/backup/delete', { id: j.id }); if (x.error) toast(x.error, 6000); else toast('Backup job removed'); bkLoad();
-    }
+    else if (k === 'del') bkRemoveOpen(j);
   };
 }
+
+/* --- remove a backup: keep its data, or stop it and delete the data too ------------------------------------ */
+function bkRemoveOpen(j) {
+  BK.removing = j;
+  const s = j.state || {};
+  const n = s.versions || 0;
+  $('#bkRmTitle').textContent = `Remove “${j.name}”`;
+  $('#bkRmWhere').textContent = j.destText;
+  $('#bkRmKeepWhy').textContent = n ? `Its ${n === 1 ? 'version stays' : n + ' versions stay'} at the destination; Open a backup can still restore from it.` : 'Nothing has been backed up yet.';
+  $('#bkRmDelWhy').textContent = `Stops it if it is running and deletes ${n === 1 ? 'its only version' : n ? 'all ' + n + ' versions' : 'everything it stored'}${s.storeBytes ? ' (' + fmtDec(s.storeBytes) + ')' : ''} at the destination. The files you backed up are not touched. Cannot be undone.`;
+  $('#bkRmKeep').checked = true;
+  bkRemoveSync();
+  openDlg('#dlgBkRemove');
+}
+function bkRemoveSync() {
+  const del = $('#bkRmDel').checked;
+  $('#bkRmGo').textContent = del ? 'Delete backup…' : 'Remove';
+  $('#bkRmGo').classList.toggle('danger', del);
+  $('#bkRmGo').classList.toggle('primary', !del);
+}
+['#bkRmKeep', '#bkRmDel'].forEach(x => $(x).addEventListener('change', bkRemoveSync));
+$('#bkRmGo').onclick = async () => {
+  const j = BK.removing; if (!j) return;
+  if ($('#bkRmDel').checked) {
+    closeDlg('#dlgBkRemove');
+    const ok = await confirmTyped('Delete the backed-up data?', `<p>Every version of “${esc(j.name)}” at <b>${esc(j.destText)}</b> will be deleted. This cannot be undone.</p>`, j.name, 'Delete backup');
+    if (!ok) return;
+    const x = await api('/api/backup/destroy', { id: j.id });
+    if (x.error) toast(x.error, 6000); else { toast('Deleting the backup…'); bkPollSoon(); }
+  } else {
+    const x = await api('/api/backup/delete', { id: j.id });
+    closeDlg('#dlgBkRemove');
+    if (x.error) toast(x.error, 6000); else toast('Backup removed; its data stays at the destination', 5000);
+    bkLoad();
+  }
+};
 
 /* --- progress ------------------------------------------------------------------------- */
 /* the running task's progress, drawn inside its backup's card (or at the top when it has none) */
