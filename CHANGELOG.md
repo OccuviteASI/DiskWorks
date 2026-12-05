@@ -4,6 +4,13 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.10 - 2026-12-05
+
+- A running backup's progress (bar, files, speed, time left, the file being read and *Skip this
+  backup*) now shows inside that backup's card instead of in a bar above all of them. Restores,
+  checks and deletions started from a backup show there too; only a restore from *Open a backup*
+  keeps the bar at the top.
+
 ## 0.8.9 - 2026-12-05
 
 - When the next backup is less than 3 minutes away, its countdown goes to the second: "First backup

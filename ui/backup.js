@@ -91,7 +91,8 @@ function bkRenderJobs() {
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
         <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}</div>
-        ${bkSpaceBar(j)}
+        <div class="bk-prog${running ? '' : ' hidden'}" data-job="${esc(j.id)}"></div>
+        ${running ? '' : bkSpaceBar(j)}
         ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
       </div>
@@ -102,6 +103,7 @@ function bkRenderJobs() {
         <button class="btn small" data-act="more" title="More">⋯</button>
       </div></div>`;
   }).join('');
+  if (BK.lastState) bkRenderState(BK.lastState);
 }
 
 /* the destination drive: this backup / other used / free, live for an attached drive, else from the last backup */
@@ -158,26 +160,38 @@ function bkMore(btn, j) {
 }
 
 /* --- progress ------------------------------------------------------------------------- */
-function bkRenderState(st) {
-  BK.lastState = st;
-  const box = $('#bkRun');
-  if (!st || !st.running) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
+/* the running task's progress, drawn inside its backup's card (or at the top when it has none) */
+function bkProgHtml(st, inCard) {
   const pct = st.bytesTotal ? Math.min(100, 100 * st.bytes / st.bytesTotal) : (st.filesTotal ? 100 * st.files / st.filesTotal : 0);
   const el = (Date.now() / 1000 - st.started) || 1;
   const rate = st.bytes / el;
   const eta = rate > 0 && st.bytesTotal > st.bytes ? (st.bytesTotal - st.bytes) / rate : null;
-  $('#bkRunTitle').textContent = `${st.name || 'Backup'} — ${st.phase || ''}`;
-  $('#bkCancel').textContent = st.kind === 'backup' ? 'Skip this backup' : 'Cancel';
-  $('#bkRunBar').style.width = pct.toFixed(1) + '%';
-  $('#bkRunMsg').textContent = st.bytesTotal ? `${fmtDec(st.bytes)} of ${fmtDec(st.bytesTotal)} (${pct.toFixed(0)} %)` : (st.filesTotal ? `${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()}` : st.phase || '');
+  const msg = st.bytesTotal ? `${fmtDec(st.bytes)} of ${fmtDec(st.bytesTotal)} (${pct.toFixed(0)} %)` : (st.filesTotal ? `${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()}` : st.phase || '');
   const bits = [];
   if (st.filesTotal) bits.push(`${(st.files || 0).toLocaleString()} of ${st.filesTotal.toLocaleString()} files`);
   if (st.kind === 'backup') bits.push(`${fmtDec(st.uploaded || 0)} new data stored`);
   if (rate > 0 && st.bytes) bits.push(`${fmtDec(rate)}/s`);
   if (eta) bits.push(`about ${fmtDuration(eta)} left`);
-  $('#bkRunInfo').textContent = bits.join(' · ');
-  $('#bkRunCur').textContent = st.current || '';
+  const title = inCard ? (st.kind === 'backup' ? '' : ({ restore: 'Restoring', check: 'Checking', forget: 'Deleting versions' }[st.kind] || '') + (st.kind === 'backup' ? '' : ' — ')) + (st.phase || '')
+    : `${st.name || 'Backup'} — ${st.phase || ''}`;
+  return `<div class="row"><b class="grow bk-prog-title">${esc(title)}</b><button type="button" class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button></div>
+    <div class="progress"><div class="bar" style="width:${pct.toFixed(1)}%"></div><span class="msg">${esc(msg)}</span></div>
+    <div class="hint" style="margin-top:6px">${esc(bits.join(' · '))}</div>
+    <div class="hint bk-cur">${esc(st.current || '')}</div>`;
+}
+
+function bkRenderState(st) {
+  BK.lastState = st;
+  const top = $('#bkRun');
+  document.querySelectorAll('.bk-prog').forEach(el => { if (!st || !st.running || el.dataset.job !== st.job) { el.innerHTML = ''; el.classList.add('hidden'); } });
+  if (!st || !st.running) { top.classList.add('hidden'); top.innerHTML = ''; return; }
+  const slot = st.job ? document.querySelector(`.bk-prog[data-job="${CSS.escape(st.job)}"]`) : null;
+  if (slot) {
+    slot.innerHTML = bkProgHtml(st, true); slot.classList.remove('hidden');
+    top.classList.add('hidden'); top.innerHTML = '';
+  } else {
+    top.innerHTML = bkProgHtml(st, false); top.classList.remove('hidden');
+  }
 }
 
 function bkRenderEvents(evs) {
@@ -224,11 +238,12 @@ async function bkPoll() {
   BK.timer = setTimeout(bkPoll, r.state && r.state.running ? 1000 : visible ? 4000 : 15000);
 }
 function bkPollSoon() { clearTimeout(BK.timer); BK.timer = setTimeout(bkPoll, 300); setTimeout(bkLoad, 600); }
-$('#bkCancel').onclick = async () => {
+document.addEventListener('click', e => { if (e.target.closest('.bk-skip')) bkSkip(); });
+async function bkSkip() {
   const backup = BK.lastState && BK.lastState.kind === 'backup';
   await api('/api/backup/cancel', {});
   toast(backup ? 'Skipping this backup… the next scheduled one continues where it stopped.' : 'Stopping…', 5000);
-};
+}
 
 /* --- destination form (job editor + Open a backup) -------------------------------------------------- */
 function destFormHtml(p) {
