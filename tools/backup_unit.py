@@ -424,6 +424,48 @@ try:
 finally:
     shutil.rmtree(tmpa, ignore_errors=True)
 
+# -- a skipped first backup continues where it stopped (0.8.19) ------------------------------------------------------
+tmpr = tempfile.mkdtemp(prefix="dwresume-")
+try:
+    os.makedirs(os.path.join(tmpr, "state"))
+    srcr = os.path.join(tmpr, "src")
+    os.makedirs(srcr)
+    for i in range(30):
+        with open(os.path.join(srcr, f"f{i:02d}.bin"), "wb") as f:
+            f.write(os.urandom(300_000))
+    appr = FakeApp(os.path.join(tmpr, "state"))
+    sr = B.Backup(appr)
+    jr = sr.save({"job": {"name": "Resume", "sources": [{"type": "path", "path": srcr}], "dest": {"kind": "folder", "path": os.path.join(tmpr, "dest")},
+                          "schedule": {"freq": "manual"}}})["job"]["id"]
+    real_file = B.Runner._file
+    calls = {"n": 0}
+
+    def skip_after_ten(self, path, size):
+        calls["n"] += 1
+        out = real_file(self, path, size)
+        if calls["n"] == 10:
+            self.svc.cancel_flag.set()           # the user clicks Skip this backup
+        return out
+    B.Runner._file = skip_after_ten
+    sr.enqueue({"kind": "backup", "job": jr, "why": "now"})
+    ev = wait(sr)
+    B.Runner._file = real_file
+    check("skipped" in ev[-1] and not sr.job(jr)["state"].get("versions"), f"first backup skipped after 10 files ({ev[-1][:50]})")
+    sr.enqueue({"kind": "backup", "job": jr, "why": "now"})
+    ev = wait(sr)
+    res = sr.job(jr)["state"]["lastResult"]
+    check(any("Continuing where the last backup stopped: 10 files" in m for m in ev), f"second run continues: {[m for m in ev if 'Continuing' in m]}")
+    check(res["files"] == 30 and res["read"] == 20 * 300_000, f"... reads only the 20 files left ({res['read']:,} bytes read)")
+    out = os.path.join(tmpr, "out")
+    v = sr.versions("job:" + jr, True)["versions"][0]
+    sr.enqueue({"kind": "restore", "handle": "job:" + jr, "sid": v["id"], "items": [{"src": 0, "path": ""}], "target": out, "conflict": "overwrite"})
+    wait(sr)
+    check(tree_digest(os.path.join(out, "src")) == tree_digest(srcr), "the continued backup restores every file intact")
+    check(not any(n.endswith(".partial.json") for n in os.listdir(sr.cache_dir)), "the checkpoint is gone once the backup completed")
+    appr.stop.set()
+finally:
+    shutil.rmtree(tmpr, ignore_errors=True)
+
 roundtrip({"kind": "folder"}, "", False, "folder")
 try:
     import cryptography  # noqa: F401

@@ -4,6 +4,15 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.19 - 2026-12-05
+
+- **A skipped backup continues where it stopped**, the first one included. While a backup runs,
+  DiskWorks keeps a checkpoint of the files whose data is completely stored (every minute, and when
+  the backup is skipped, fails or DiskWorks closes); the next run takes those files from it without
+  reading them again (unless they changed since) and counts only the rest in its progress. Its log
+  says "Continuing where the last backup stopped: N files … were already stored". A drive image is
+  read again from the start, but its parts already stored are not stored again.
+
 ## 0.8.18 - 2026-12-05
 
 - The page is centred again: the room kept for a scrollbar was on the right only, which pushed the

@@ -892,7 +892,16 @@ class Backup:
             repo.level = COMPRESSION.get(j.get("compression") or "standard", 3)
             self._progress(phase="Reading what the backup already holds")
             repo.load_known()
-            result = Runner(self, j, repo).run()
+            runner = Runner(self, j, repo)
+            try:
+                result = runner.run()
+            except BaseException:
+                try:                                  # whatever stopped it, keep what is stored for the next run
+                    runner.pool.shutdown(wait=True)
+                    runner._save_checkpoint()
+                except Exception:
+                    pass
+                raise
             if self._cancelled():
                 raise _Cancelled()
             self._progress(phase="Thinning old versions")
@@ -1177,6 +1186,11 @@ class Runner:
         self.slots = threading.BoundedSemaphore(workers * 2)
         self.futures: list = []
         self.error: Exception | None = None
+        # resume: files completely stored by a skipped / failed / interrupted run of this backup
+        self.cp_path = os.path.join(svc.cache_dir, f"{repo.rid}-{job['id']}.partial.json")
+        self.cp_entries: dict[str, list] = {}       # "base\0rel" -> [size, mtime_ns, mode, chunks]
+        self.cp_keys: set = set()
+        self.last_cp = time.time()
         self.last_touch = time.time()
         dcfg = job["dest"]
         self.skip_dir = None
@@ -1228,6 +1242,7 @@ class Runner:
         # 2. totals: what must be read (changed files, all images)
         reuse = {}
         todo_bytes = 0
+        resumed, resumed_bytes = 0, 0
         for item in plan:
             si, rel, kind, ab, stt = item
             if kind == "f":
@@ -1235,6 +1250,9 @@ class Runner:
                 pe = prev.get(key)
                 if pe and pe[3] == stt.st_size and pe[4] == stt.st_mtime_ns and pe[6] is not None:
                     reuse[(si, rel)] = pe[6]
+                    if key in self.cp_keys:
+                        resumed += 1
+                        resumed_bytes += stt.st_size
                 else:
                     todo_bytes += stt.st_size
             elif kind == "i":
@@ -1242,6 +1260,8 @@ class Runner:
         files_total = sum(1 for p in plan if p[2] in ("f", "i"))
         self.svc._make_room(self.repo, todo_bytes, self.job)
         self.svc._progress(phase="Backing up", filesTotal=files_total, bytesTotal=todo_bytes, files=0, bytes=0)
+        if resumed:
+            self.svc._ev("info", f"Continuing where the last backup stopped: {resumed:,} files ({_size(resumed_bytes)}) were already stored")
         self.svc._ev("info", f"{files_total:,} files, {_size(todo_bytes)} new or changed to read")
         entries = []
         done_files = 0
@@ -1268,6 +1288,9 @@ class Runner:
                     if chunks is None:
                         continue
                 entries.append([si, rel, "f", stt.st_size, stt.st_mtime_ns, stt.st_mode & 0o7777, chunks])
+                self.cp_entries[_norm(sources[si]["base"]) + "\0" + rel] = [stt.st_size, stt.st_mtime_ns, stt.st_mode & 0o7777, chunks]
+                if time.time() - self.last_cp > 60:
+                    self._save_checkpoint()
                 self.stats["files"] += 1
                 self.stats["bytes"] += stt.st_size
             elif kind == "i":
@@ -1277,11 +1300,15 @@ class Runner:
                 self.stats["images"] += 1
                 self.stats["bytes"] += stt
             self.svc._progress(files=done_files)
-        self._drain()
+        try:
+            self._drain()
+        except Exception:
+            pass
         self.pool.shutdown(wait=True)
-        if self.svc._cancelled():
-            raise _Cancelled()
-        if self.error:
+        if self.svc._cancelled() or self.error:
+            self._save_checkpoint()                 # the next run continues from here
+            if self.svc._cancelled():
+                raise _Cancelled()
             raise self.error
         self.svc._progress(phase="Saving the version", current="")
         snap = {"v": 1, "ts": t0, "time": br.now_iso(), "job": self.job["name"], "jobId": self.job["id"], "host": socket.gethostname(),
@@ -1291,6 +1318,10 @@ class Runner:
                 "stats": {**self.stats, "skipped": self.skipped_count, "seconds": round(time.time() - t0, 1)}, "skipped": self.skipped}
         sid = self.repo.write_snapshot(snap)
         self.repo.save_known()
+        try:
+            os.remove(self.cp_path)                 # complete: nothing to continue
+        except OSError:
+            pass
         return {"id": sid, "files": self.stats["files"], "images": self.stats["images"], "bytes": self.stats["bytes"], "uploaded": self.stats["uploaded"],
                 "read": self.stats["read"], "reused": self.stats["reused"], "skippedCount": self.skipped_count,
                 "skipped": self.skipped[:20], "seconds": round(time.time() - t0, 1)}
@@ -1308,8 +1339,41 @@ class Runner:
             for e in snap.get("entries", []):
                 if e[2] == "f" and e[0] < len(srcs) and srcs[e[0]].get("base"):
                     out[(_norm(srcs[e[0]]["base"]), e[1])] = e
+            return self._with_checkpoint(out)
+        return self._with_checkpoint({})
+
+    def _with_checkpoint(self, out: dict) -> dict:
+        """Add the files a skipped / interrupted run of this backup had completely stored."""
+        try:
+            with open(self.cp_path, encoding="utf-8") as f:
+                cp = json.load(f)
+        except (OSError, ValueError):
             return out
-        return {}
+        known = self.repo.known or set()
+        for k, v in (cp.get("entries") or {}).items():
+            base, _, rel = k.partition("\0")
+            if len(v) == 4 and all(c in known for c in v[3]):
+                out[(base, rel)] = [None, rel, "f", v[0], v[1], v[2], v[3]]
+                self.cp_keys.add((base, rel))
+        return out
+
+    def _save_checkpoint(self) -> None:
+        """Remember the files whose data is entirely at the destination, for the next run."""
+        with self.repo.known_lock:
+            known = set(self.repo.known or ())
+        keep = {k: v for k, v in self.cp_entries.items() if all(c in known for c in v[3])}
+        if not keep:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.cp_path), exist_ok=True)
+            tmp = self.cp_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"time": time.time(), "entries": keep}, f)
+            os.replace(tmp, self.cp_path)
+            self.repo.save_known()
+        except OSError:
+            pass
+        self.last_cp = time.time()
 
     def _scan(self, si: int, top: str, rel: str, plan: list) -> None:
         stack = [(top, rel)]
