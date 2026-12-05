@@ -371,10 +371,12 @@ def roundtrip(dest: dict, secret: str, encrypt: bool, tag: str):
 # -- 0.8.5 jobs move back to Standard compression; new jobs default to it (0.8.6) --------------------------------
 tmpm = tempfile.mkdtemp(prefix="dwmig-")
 with open(os.path.join(tmpm, "backup-jobs.json"), "w") as f:
-    json.dump({"version": 1, "jobs": [{"id": "a", "name": "A", "compression": "smaller"}, {"id": "b", "name": "B", "compression": "smallest"}]}, f)
+    json.dump({"version": 1, "jobs": [{"id": "a", "name": "A", "compression": "smaller"}, {"id": "b", "name": "B", "compression": "smallest"},
+                                      {"id": "c", "name": "Downloads → Backups"}, {"id": "d", "name": "Mine → Here", "named": True}]}, f)
 am = FakeApp(tmpm)
 sm = B.Backup(am)
-check([j["compression"] for j in sm.jobs] == ["standard", "smallest"], "0.8.5's automatic Smaller -> Standard; a deliberate Smallest stays")
+check([j.get("compression") for j in sm.jobs][:2] == ["standard", "smallest"], "0.8.5's automatic Smaller -> Standard; a deliberate Smallest stays")
+check([j["name"] for j in sm.jobs][2:] == ["Downloads", "Mine → Here"], "automatic 'Source → Destination' names become the source; saved names stay")
 sm._save()
 check(json.load(open(os.path.join(tmpm, "backup-jobs.json")))["version"] == 2, "job file version 2 (migrated once)")
 am.stop.set()

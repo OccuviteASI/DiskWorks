@@ -197,6 +197,11 @@ class Backup:
                 data = json.load(f)
             jobs = [j for j in data.get("jobs", []) if isinstance(j, dict) and j.get("id")]
             self.removed = [j for j in data.get("removed", []) if isinstance(j, dict) and j.get("id")]
+            for j in jobs + self.removed:
+                # 0.8.17: a backup is named after what it backs up; the automatic "Source → Destination" names lose the arrow
+                if not j.get("named") and " → " in str(j.get("name") or ""):
+                    j["name"] = j["name"].split(" → ")[0].strip() or j["name"]
+                    j["named"] = True
             if int(data.get("version") or 1) < 2:
                 # 0.8.5 set "Smaller" on every job it saved without being asked; 0.8.6 defaults to Standard
                 for j in jobs:
@@ -383,7 +388,7 @@ class Backup:
             if j.get("id"):
                 old = self.job(str(j["id"]))
             nj = {
-                "id": old["id"] if old else secrets.token_hex(5), "name": name,
+                "id": old["id"] if old else secrets.token_hex(5), "name": name, "named": True,
                 "created": old["created"] if old else time.time(),
                 "store": old["store"] if old else store_name(name),
                 "enabled": bool(j.get("enabled", True)),

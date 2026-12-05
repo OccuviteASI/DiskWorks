@@ -4,6 +4,17 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.17 - 2026-12-05
+
+- **A backup is named after what it backs up** ("Downloads", "Downloads and 2 more"). Existing
+  backups with an automatic "Downloads → Backups" name become "Downloads"; names you typed stay.
+- **Compact backup cards:** one line with the name, its status (or the progress bar and % while it
+  runs), *Details* and the icon buttons. What goes where, the schedule and history, the space bar,
+  messages, progress and the log are under **Details**.
+- **The window can be made much smaller** (down to 520 × 420): the header, tabs and pages adjust,
+  and no page is wider than the window. Also fixed: the Image tab's four choices now go two per
+  row on narrower windows, as intended.
+
 ## 0.8.16 - 2026-12-05
 
 - **Each backup has its own log**, under **Details** on its card (every card has *Details* now, not

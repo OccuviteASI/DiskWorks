@@ -27,12 +27,12 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.8.16"
+VERSION = "0.8.17"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
 WINDOW_SIZE = (1240, 900)
-WINDOW_MIN = (900, 620)
+WINDOW_MIN = (520, 420)
 HEARTBEAT_GRACE = 90          # browser mode only: seconds without a heartbeat before closing
 INVENTORY_PERIOD = 4.0        # seconds between unprivileged inventory refreshes
 

@@ -560,3 +560,25 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-log { margin-top: 8px; max-height: 260px; overflow: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
 .bk-log-head { font-family: inherit; font-weight: 700; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .bk-prog-live:empty + .bk-log { margin-top: 0; }
+/* 0.8.17: compact backup cards (name, status / %, Details, buttons); everything else under Details */
+.bk-job { display: block; padding: 10px 14px 10px 18px; }
+.bk-job-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 36px; }
+.bk-job-top .bk-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bk-job-top .bk-job-btns { max-width: none; flex-wrap: nowrap; }
+.bk-prog { background: none; padding: 8px 0 2px; margin-top: 8px; border-top: 1px solid var(--line); border-radius: 0; display: flex; flex-direction: column; gap: 6px; }
+.bk-prog-live:not(:empty) { background: var(--accent-soft); padding: 10px 12px; border-radius: 10px; }
+.bk-prog .bk-log { margin-top: 2px; }
+.bk-jobs { gap: 8px; }
+/* narrow windows */
+@media (max-width: 720px) {
+  .top { padding: 12px 14px 6px; }
+  .brand p, .brand .hint { display: none; }
+  main { padding: 6px 14px 30px; }
+  .tabs { overflow-x: auto; scrollbar-width: thin; gap: 2px; }
+  .tabs button { padding: 8px 10px; white-space: nowrap; }
+  dialog.dlg, dialog.dlg.wide { width: 96vw; }
+  .disk { grid-template-columns: 1fr; }
+  .modes { grid-template-columns: 1fr 1fr !important; }
+}
+/* the mode cards' narrow layouts (the base .modes rule above came after the original media queries) */
+@media (max-width: 1180px) { .modes { grid-template-columns: 1fr 1fr; } }

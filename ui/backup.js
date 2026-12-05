@@ -89,23 +89,29 @@ function bkRenderJobs() {
       const saved = files && s.storeBytes < files ? Math.round(100 * (1 - s.storeBytes / files)) : 0;
       lines.push(`Uses ${fmtDec(s.storeBytes)}${files ? ` for ${fmtDec(files)} of files` : ''}${saved >= 1 ? ` (${saved}% smaller, ${s.versions > 1 ? 'all ' + s.versions + ' versions' : 'compressed'})` : ''}${j.maxBytes ? ' · limit ' + fmtDec(j.maxBytes) : ''}`);
     }
+    const open = BK.details.has(j.id);
     return `<div class="bk-job${running ? ' on' : ''}" data-id="${esc(j.id)}">
-      <div class="bk-job-main">
-        <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
-        <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
-        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}${running ? '' : ` · <button type="button" class="bk-mini-btn" data-act="details">${BK.details.has(j.id) ? 'Hide details' : 'Details'}</button>`}</div>
-        <div class="bk-prog${BK.details.has(j.id) ? '' : ' hidden'}" data-job="${esc(j.id)}"><div class="bk-prog-live"></div>${bkLogHtml(s.log)}</div>
-        ${running ? '' : bkSpaceBar(j)}
-        ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
-          : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
-      </div>
-      <div class="bk-job-btns">
+      <div class="bk-job-top">
+        <b class="bk-name" title="${esc(j.name)}">${esc(j.name)}</b>${status}
+        ${running ? '' : `<button type="button" class="bk-mini-btn" data-act="details">${open ? 'Hide details' : 'Details'}</button>`}
+        <span class="grow"></span>
+        <div class="bk-job-btns">
         ${running ? bkIconBtn('skip', st.kind === 'backup' ? 'Skip this backup' : 'Cancel', 'bk-skip')
           : bkIconBtn('backup', j.queued ? 'Waiting to start' : 'Back up now', 'primary', 'data-act="run"' + (j.queued ? ' disabled' : ''))}
         ${bkIconBtn(j.enabled ? 'pause' : 'play', j.enabled ? 'Pause scheduled backups' : 'Resume scheduled backups', j.enabled ? '' : 'on', 'data-act="toggle"')}
         ${bkIconBtn('restore', 'Restore…', '', 'data-act="restore"' + (s.versions || s.lastSuccess ? '' : ' disabled'))}
         ${bkIconBtn('edit', 'Edit', '', 'data-act="edit"')}
         ${bkIconBtn('more', 'More', '', 'data-act="more"')}
+        </div>
+      </div>
+      <div class="bk-prog${open ? '' : ' hidden'}" data-job="${esc(j.id)}">
+        <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span>${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
+        <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}</div>
+        ${running ? '' : bkSpaceBar(j)}
+        ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
+          : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
+        <div class="bk-prog-live"></div>
+        ${bkLogHtml(s.log)}
       </div></div>`;
   }).join('');
   if (BK.lastState) bkRenderState(BK.lastState);
@@ -565,12 +571,8 @@ $('#bkEdReset').onclick = () => {
 function bkAutoName(e, dest) {
   const src = e.sources[0];
   const what = !src ? 'Backup' : src.type === 'image' ? (src.label || 'Drive image') : (src.label || src.path.split(/[\\/]/).filter(Boolean).pop() || src.path);
-  let where = '';
-  if (dest.kind === 'folder') {
-    const v = (BK.ov.volumes || []).find(x => x.removable && dest.path.toLowerCase().startsWith(x.root.toLowerCase()));
-    where = v ? (v.label || v.root) : (dest.path.split(/[\\/]/).filter(Boolean).slice(-1)[0] || dest.path);
-  } else where = dest.kind === 'smb' ? (dest.share || dest.server) : dest.kind === 'sftp' ? dest.host : (dest.bucket || 'cloud');
-  return `${what}${e.sources.length > 1 ? ' and more' : ''} → ${where}`.slice(0, 60);
+  const more = e.sources.length - 1;
+  return `${what}${more > 0 ? ` and ${more} more` : ''}`.slice(0, 60);      // named after what it backs up
 }
 
 function bkRenderSources() {
