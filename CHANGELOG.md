@@ -4,6 +4,15 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.11 - 2026-12-05
+
+- The top of the Backup tab is just its two buttons, *Open a backup…* and *New backup…* (the
+  explanation stays in the empty state when there are no backups yet).
+- A running backup shows a small progress bar and percentage next to its name; **Details** opens the
+  full progress (files, new data, speed, time left, the file being read). While it runs, *Back up
+  now* becomes **Skip this backup**. A backup that starts on its schedule switches its card over at
+  once.
+
 ## 0.8.10 - 2026-12-05
 
 - A running backup's progress (bar, files, speed, time left, the file being read and *Skip this

@@ -226,16 +226,13 @@
 </section>
 
 <section id="tab-backup" class="tab hidden">
-  <section class="card">
-    <div class="row wrap">
-      <h2 class="grow" style="margin:0">Backup</h2>
-      <button id="bkOpenBtn" class="btn">Open a backup…</button>
-      <button id="bkNewBtn" class="btn primary">New backup…</button>
-    </div>
-    <p class="hint">Back up files, folders or whole drives to another drive, a network share, an SFTP server or cloud storage, every hour, day or week or when the drive is connected. Each backup is a version you can restore from; only what changed is stored again, and older versions are thinned out over time (hourly, then daily, then weekly).</p>
-    <div id="bkSchedNote" class="note hidden"></div>
-    <div id="bkError" class="error hidden"></div>
-  </section>
+  <div class="toolbar bk-toolbar">
+    <span class="grow"></span>
+    <button id="bkOpenBtn" class="btn">Open a backup…</button>
+    <button id="bkNewBtn" class="btn primary">New backup…</button>
+  </div>
+  <div id="bkSchedNote" class="note hidden" style="margin:0 0 12px"></div>
+  <div id="bkError" class="error hidden" style="margin:0 0 12px"></div>
   <!-- progress shows inside the running backup's card; here only for a restore from Open a backup -->
   <section id="bkRun" class="card hidden"></section>
   <div id="bkJobs" class="bk-jobs"></div>

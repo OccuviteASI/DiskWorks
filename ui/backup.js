@@ -3,7 +3,7 @@
    drive / SMB share / SFTP server / S3 bucket, on a schedule or when the drive is connected, with
    versions thinned out over time, and a restore browser for any version. Backend: dw_backup.py */
 
-const BK = { ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
+const BK = { details: new Set(), ov: null, since: 0, timer: null, edit: null, handle: null, versions: [], sid: null, src: -1, path: '', sel: new Map(),
              browse: null, lastState: null, openCfg: null };
 
 /* "in 2 min 05 s" / "in 45 s" under 3 minutes (ticks every second), else relTime */
@@ -67,7 +67,7 @@ function bkRenderJobs() {
     const s = j.state || {};
     const running = st.running && st.job === j.id;
     let status;
-    if (running) status = `<span class="pill pill-good">${st.kind === 'backup' ? 'Backing up…' : 'Busy…'}</span>`;
+    if (running) status = `<span class="bk-mini" data-job="${esc(j.id)}"><span class="bk-mini-bar"><span></span></span><span class="bk-mini-pct">…</span><button type="button" class="bk-mini-btn" data-act="details">${BK.details.has(j.id) ? 'Hide details' : 'Details'}</button></span>`;
     else if (j.queued) status = '<span class="pill">Waiting to start</span>';
     else if (!j.enabled) status = '<span class="pill pill-muted">Paused</span>';
     // the drive being away is the current state; an older error is not (it shows again once the drive is back)
@@ -91,13 +91,14 @@ function bkRenderJobs() {
         <div class="row wrap"><b class="bk-name">${esc(j.name)}</b>${status}${j.encrypt ? '<span class="pill pill-muted withico">' + lockIcon('closed') + 'Encrypted</span>' : ''}</div>
         <div class="bk-route"><span>${(j.sources || []).map(s => esc(bkSourceText(s))).join(', ')}</span><span class="arrow">→</span><span>${esc(j.destText)}</span></div>
         <div class="hint">${esc(j.scheduleText)}${lines.length ? ' · ' + lines.join(' · ') : ''}</div>
-        <div class="bk-prog${running ? '' : ' hidden'}" data-job="${esc(j.id)}"></div>
+        <div class="bk-prog hidden" data-job="${esc(j.id)}"></div>
         ${running ? '' : bkSpaceBar(j)}
         ${j.destAvailable === false && !running ? `<div class="hint">Plug in the destination drive${j.dest && j.dest.vol && j.dest.vol.label ? ' (' + esc(j.dest.vol.label) + ')' : ''}; ${j.schedule && j.schedule.onConnect ? 'the backup starts when it is connected' : 'then click Back up now'}.</div>`
           : s.lastError ? `<div class="error small">${esc(s.lastError)}</div>` : ''}
       </div>
       <div class="bk-job-btns">
-        <button class="btn primary small" data-act="run" ${running || j.queued ? 'disabled' : ''}>Back up now</button>
+        ${running ? `<button class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button>`
+          : `<button class="btn primary small" data-act="run" ${j.queued ? 'disabled' : ''}>Back up now</button>`}
         <button class="btn small" data-act="restore" ${s.versions || s.lastSuccess ? '' : 'disabled'}>Restore…</button>
         <button class="btn small" data-act="edit">Edit</button>
         <button class="btn small" data-act="more" title="More">⋯</button>
@@ -133,6 +134,11 @@ $('#bkJobs').addEventListener('click', async e => {
   else if (b.dataset.act === 'edit') bkEdit(j);
   else if (b.dataset.act === 'restore') bkOpenRestore('job:' + id, j.name);
   else if (b.dataset.act === 'more') bkMore(b, j);
+  else if (b.dataset.act === 'details') {
+    BK.details.has(id) ? BK.details.delete(id) : BK.details.add(id);
+    b.textContent = BK.details.has(id) ? 'Hide details' : 'Details';
+    if (BK.lastState) bkRenderState(BK.lastState);
+  }
 });
 
 function bkMore(btn, j) {
@@ -174,7 +180,7 @@ function bkProgHtml(st, inCard) {
   if (eta) bits.push(`about ${fmtDuration(eta)} left`);
   const title = inCard ? (st.kind === 'backup' ? '' : ({ restore: 'Restoring', check: 'Checking', forget: 'Deleting versions' }[st.kind] || '') + (st.kind === 'backup' ? '' : ' — ')) + (st.phase || '')
     : `${st.name || 'Backup'} — ${st.phase || ''}`;
-  return `<div class="row"><b class="grow bk-prog-title">${esc(title)}</b><button type="button" class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button></div>
+  return `<div class="row"><b class="grow bk-prog-title">${esc(title)}</b>${inCard ? '' : `<button type="button" class="btn small bk-skip">${st.kind === 'backup' ? 'Skip this backup' : 'Cancel'}</button>`}</div>
     <div class="progress"><div class="bar" style="width:${pct.toFixed(1)}%"></div><span class="msg">${esc(msg)}</span></div>
     <div class="hint" style="margin-top:6px">${esc(bits.join(' · '))}</div>
     <div class="hint bk-cur">${esc(st.current || '')}</div>`;
@@ -186,8 +192,16 @@ function bkRenderState(st) {
   document.querySelectorAll('.bk-prog').forEach(el => { if (!st || !st.running || el.dataset.job !== st.job) { el.innerHTML = ''; el.classList.add('hidden'); } });
   if (!st || !st.running) { top.classList.add('hidden'); top.innerHTML = ''; return; }
   const slot = st.job ? document.querySelector(`.bk-prog[data-job="${CSS.escape(st.job)}"]`) : null;
+  const mini = st.job ? document.querySelector(`.bk-mini[data-job="${CSS.escape(st.job)}"]`) : null;
+  if (mini) {
+    const pct = st.bytesTotal ? Math.min(100, 100 * st.bytes / st.bytesTotal) : (st.filesTotal ? 100 * st.files / st.filesTotal : 0);
+    mini.querySelector('.bk-mini-bar span').style.width = pct.toFixed(1) + '%';
+    mini.querySelector('.bk-mini-pct').textContent = (st.bytesTotal || st.filesTotal) ? `${Math.floor(pct)}%` : (st.phase || '…');
+    mini.title = st.phase || '';
+  }
   if (slot) {
-    slot.innerHTML = bkProgHtml(st, true); slot.classList.remove('hidden');
+    const open = BK.details.has(st.job);
+    slot.innerHTML = open ? bkProgHtml(st, true) : ''; slot.classList.toggle('hidden', !open);
     top.classList.add('hidden'); top.innerHTML = '';
   } else {
     top.innerHTML = bkProgHtml(st, false); top.classList.remove('hidden');
@@ -232,6 +246,7 @@ async function bkPoll() {
     BK.since = r.seq;
     const was = BK.lastState && BK.lastState.running;
     bkRenderState(r.state);
+    if (!was && r.state.running) bkLoad();          // a backup started (also by its schedule): redraw its card
     if (was && !r.state.running) { bkLoad(); if (BK.handle && $('#dlgRestore').open) bkVersions(true); }
   }
   const visible = !$('#tab-backup').classList.contains('hidden') || $('#dlgRestore').open;
