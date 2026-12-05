@@ -36,7 +36,7 @@
 }
 * { box-sizing: border-box; }
 /* Always keep the scrollbar's space, so tabs that scroll and tabs that don't line up the same */
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable both-edges; }   /* the same room on both sides: the page stays centred */
 html, body { margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: var(--accent); }
@@ -561,7 +561,7 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-log-head { font-family: inherit; font-weight: 700; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .bk-prog-live:empty + .bk-log { margin-top: 0; }
 /* 0.8.17: compact backup cards (name, status / %, Details, buttons); everything else under Details */
-.bk-job { display: block; padding: 10px 14px 10px 18px; }
+.bk-job { display: block; padding: 10px 18px 10px 14px; }   /* + the 4 px left stripe = 18 px each side */
 .bk-job-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 36px; }
 .bk-job-top .bk-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .bk-job-top .bk-job-btns { max-width: none; flex-wrap: nowrap; }

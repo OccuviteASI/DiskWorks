@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.8.18 - 2026-12-05
+
+- The page is centred again: the room kept for a scrollbar was on the right only, which pushed the
+  cards and header slightly left; it is now the same on both sides. The backup cards' inner spacing
+  is even on both sides too.
+
 ## 0.8.17 - 2026-12-05
 
 - **A backup is named after what it backs up** ("Downloads", "Downloads and 2 more"). Existing
