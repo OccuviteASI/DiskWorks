@@ -27,7 +27,7 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.8.22"
+VERSION = "0.9.0"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
@@ -533,7 +533,38 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     # -- GET ------------------------------------------------------------------
+    def _refuse_foreign(self) -> bool:
+        """Only DiskWorks' own page (and local tools such as curl) may talk to this server. A web page in
+        the user's browser must not: it could delete backups or, while unlocked, queue disk operations.
+          - Host must be this server's own loopback address (stops DNS rebinding);
+          - a browser request from another site carries Origin / Sec-Fetch-Site: refused.
+        Returns True (after answering 403) when the request is refused."""
+        port = self.server.server_address[1]
+        own_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        host = (self.headers.get("Host") or "").strip().lower()
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        ok = host in own_hosts
+        if ok and origin:
+            ok = origin in {"http://" + h for h in own_hosts}
+        if ok and site in ("cross-site", "same-site"):
+            ok = False
+        if ok:
+            return False
+        self.send_response(403)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", "9")
+        self.end_headers()
+        self.wfile.write(b"Forbidden")
+        try:
+            self.app.info(f"Refused a request from outside DiskWorks ({self.command} {urlparse(self.path).path}; origin {origin or '-'}, host {host or '-'})")
+        except Exception:
+            pass
+        return True
+
     def do_GET(self):
+        if self._refuse_foreign():
+            return
         app = self.app
         u = urlparse(self.path)
         p = u.path
@@ -589,6 +620,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- POST -----------------------------------------------------------------
     def do_POST(self):
+        if self._refuse_foreign():
+            return
         app = self.app
         p = urlparse(self.path).path
         try:

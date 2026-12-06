@@ -261,19 +261,48 @@ def _guard_target(disk: dict, override: bool) -> None:
         raise RuntimeError(f"{disk['name']}: {'; '.join(disk['locked'])}.")
 
 
+class DiskStream:
+    """Another disk as the image source (clone, 0.9.0): read from start to end."""
+
+    def __init__(self, dev, size: int):
+        self.dev, self.size, self.pos = dev, size, 0
+
+    def readinto(self, mv) -> int:
+        n = min(len(mv), self.size - self.pos)
+        if n <= 0:
+            return 0
+        data = self.dev.read(self.pos, n)
+        mv[:len(data)] = data
+        self.pos += len(data)
+        return len(data)
+
+    def close(self) -> None:
+        self.dev.close()
+
+
 def image_write(helper, rid: int, args: dict) -> dict:
-    """Write a raw image / hybrid ISO (possibly compressed) to a whole disk, then verify."""
+    """Write a raw image / hybrid ISO (possibly compressed), or another disk (clone), to a whole disk, then verify."""
     path = str(args.get("path") or "")
     disk = helper.find_disk(str(args.get("disk")))
     _guard_target(disk, bool(args.get("override")))
     log = helper.log_cmd(rid)
-    stream, raw_size, comp = open_source(path)
+    if args.get("source"):
+        src = helper.find_disk(str(args["source"]))
+        if src["id"] == disk["id"]:
+            raise RuntimeError("The source and the target are the same drive.")
+        if int(src["size"]) > int(disk["size"]):
+            raise RuntimeError(f"{disk['name']} ({int(disk['size']):,} bytes) is smaller than {src['name']} ({int(src['size']):,} bytes); "
+                               "a clone needs a target at least as large.")
+        path = f"{src['name']} ({src.get('model') or 'disk'})"
+        stream, raw_size, comp = DiskStream(_open_disk_for_read(helper, src), int(src["size"])), int(src["size"]), None
+    else:
+        stream, raw_size, comp = open_source(path)
     sector = int(disk.get("logicalSector") or 512)
     disk_size = int(disk["size"])
     if raw_size and comp != "gzip" and raw_size > disk_size:
         stream.close()
         raise RuntimeError(f"The image ({raw_size:,} bytes) is larger than {disk['name']} ({disk_size:,} bytes).")
-    manifest = manifest_for(path)
+    manifest = None if args.get("source") else manifest_for(path)
     if manifest and manifest.get("source", {}).get("logicalSector") not in (None, sector):
         helper.note(rid, "The backup came from a disk with a different sector size; it may not be usable on this one.")
     helper.note(rid, f"Writing {os.path.basename(path)} to {disk['name']} ({disk.get('model')})")
@@ -604,7 +633,7 @@ class ImageJobs:
             h._json(self.pick(body))
             return True
         if path == "/api/image/write":
-            h._json(self.start("image_write", body, "Writing image"))
+            h._json(self.start("image_write", body, "Cloning" if body.get("source") else "Writing image"))
             return True
         if path == "/api/image/backup":
             h._json(self.start("image_read", body, "Backing up"))
@@ -729,8 +758,16 @@ class ImageJobs:
                 _guard_target(disk, False)
                 if not body.get("confirm"):
                     raise RuntimeError("Confirm the target drive first.")
-                if not body.get("path"):
+                if not body.get("path") and not body.get("source"):
                     raise RuntimeError("Pick an image file first.")
+                if body.get("source"):
+                    src = next((d for d in inv["disks"] if d["id"] == body.get("source")), None)
+                    if not src:
+                        raise RuntimeError("Pick the drive to copy from.")
+                    if src["id"] == disk["id"]:
+                        raise RuntimeError("The source and the target are the same drive.")
+                    if int(src["size"]) > int(disk["size"]):
+                        raise RuntimeError(f"{disk['name']} is smaller than {src['name']}; a clone needs a target at least as large.")
             if verb in ("ventoy_install", "ventoy_update"):
                 _guard_target(disk, False)
                 if not body.get("confirm"):
@@ -739,7 +776,7 @@ class ImageJobs:
                 dw_ventoy.release_files(self.app.sd, str(body.get("version") or ""))
             if verb == "image_read" and not body.get("dest"):
                 raise RuntimeError("Choose where to save the backup.")
-            args = {k: body.get(k) for k in ("path", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
+            args = {k: body.get(k) for k in ("path", "source", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
             self.events.clear()
             self.state = {"running": True, "kind": verb, "phase": "start", "progress": None, "result": None, "error": None,
                           "started": time.time(), "finished": None, "title": title, "disk": disk["name"], "model": disk.get("model")}

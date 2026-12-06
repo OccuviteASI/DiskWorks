@@ -60,7 +60,16 @@ function renderImage() {
   const manual = !S.windowed;
   const pathField = (id, label, val, hint) => `<div class="field"><label>${label}</label><div class="row"><input type="text" id="${id}" value="${esc(val)}" placeholder="${manual ? 'Type the full path' : 'Choose a file…'}" spellcheck="false"><button class="btn" id="${id}Browse">Browse…</button>${id === 'imgPath' && IM.mode === 'write' ? '<button class="btn" id="imgUtil" title="Utilities (FreeDOS, Memtest86+, GParted Live …) and operating systems (Ubuntu, Debian, Fedora …), from their publishers">Downloads…</button>' : ''}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   let html = '';
-  if (IM.mode === 'write' || IM.mode === 'restore') {
+  if (IM.mode === 'clone') {
+    const src = IM.targets.find(t => t.id === IM.src), dst = IM.targets.find(t => t.id === IM.disk);
+    html += `<div class="field"><label>Copy from</label><select id="imgCloneSrc"><option value="">Choose the drive to copy…</option>${IM.targets.map(t => `<option value="${esc(t.id)}" ${IM.src === t.id ? 'selected' : ''}>${esc(t.name)} · ${esc(t.model || 'disk')} · ${fmtBytes(t.size)}${t.system ? ' · runs this computer' : ''}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</option>`).join('')}</select>
+      ${src && src.system ? '<div class="warn">This drive runs the operating system. It can be copied while in use, but files that change during the copy may be inconsistent on the clone; for a system drive, cloning from a rescue stick is safer.</div>' : ''}</div>`;
+    html += `<h3 class="sub">Copy onto</h3>${targetRows()}`;
+    if (src && dst && dst.size < src.size) html += `<div class="error">The target (${fmtBytes(dst.size)}) is smaller than the source (${fmtBytes(src.size)}).</div>`;
+    if (src && dst && dst.size > src.size) html += `<div class="note">The target is larger: the extra ${fmtBytes(dst.size - src.size)} stays unallocated; extend a partition into it afterwards on the Disks tab.</div>`;
+    html += `<label class="chk" style="margin-top:8px"><input type="checkbox" id="imgVerify" ${IM.verify ? 'checked' : ''}> Read everything back afterwards and verify</label>`;
+    html += `<div class="row" style="margin-top:14px"><button class="btn danger" id="imgGo" ${src && dst && src.id !== dst.id && dst.size >= src.size && !IM.running ? '' : 'disabled'}>Clone drive…</button><span class="hint">Everything on the target is replaced by an exact copy, sector by sector. Unplug one of the two before restarting: they are identical.</span></div>`;
+  } else if (IM.mode === 'write' || IM.mode === 'restore') {
     html += pathField('imgPath', IM.mode === 'write' ? 'Image or ISO file' : 'Backup image (.img, .img.zst) or any raw image', IM.path,
       IM.mode === 'write' ? 'ISO, IMG, RAW, DD, fixed VHD; compressed as .gz, .xz, .zst, .bz2' : 'The .json manifest beside a DiskWorks backup is read automatically.');
     html += `<div id="imgInfo">${infoCard(IM.info)}</div>`;
@@ -87,6 +96,7 @@ function wireImage(manual) {
   $$('input[name=imgTarget]').forEach(r => r.addEventListener('change', () => { IM.disk = r.value; renderImage(); }));
   $$('input[name=imgComp]').forEach(r => r.addEventListener('change', () => { IM.compress = r.value; IM.dest = IM.dest.replace(/\.img(\.zst)?$/, IM.compress === 'zstd' ? '.img.zst' : '.img'); renderImage(); }));
   $('#imgVerify')?.addEventListener('change', e => { IM.verify = e.target.checked; });
+  $('#imgCloneSrc')?.addEventListener('change', e => { IM.src = e.target.value || null; if (IM.disk === IM.src) IM.disk = null; renderImage(); });
   $('#imgSrc')?.addEventListener('change', e => { const [d, p] = e.target.value.split('|'); IM.disk = d; IM.part = p || null; IM.dest = defaultDest(); renderImage(); });
   if (pathInput) {
     pathInput.addEventListener('change', () => inspectPath(pathInput.value.trim()));
@@ -138,7 +148,15 @@ async function startImageJob() {
   if (!t) return;
   if (S.status?.helper?.state !== 'ready') { toast('Unlock first: imaging needs administrator rights.', 4000); $('#helperPill').click(); return; }
   let body, route;
-  if (IM.mode === 'backup') {
+  if (IM.mode === 'clone') {
+    const s = IM.targets.find(x => x.id === IM.src); if (!s) return;
+    const ok = await confirmTyped(`Erase ${t.name} and copy ${s.name} onto it?`,
+      `<p>Target: <b>${esc(t.model || t.name)}</b> · ${fmtBytes(t.size)}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</p><p>Everything on it will be replaced by a copy of <b>${esc(s.model || s.name)}</b> (${fmtBytes(s.size)}). The source is only read.</p>`,
+      t.model || t.name, 'Clone now');
+    if (!ok) return;
+    route = '/api/image/write';
+    body = { source: IM.src, disk: IM.disk, verify: IM.verify, confirm: true };
+  } else if (IM.mode === 'backup') {
     route = '/api/image/backup';
     body = { disk: IM.disk, part: IM.part || undefined, dest: IM.dest, compress: IM.compress, level: 3 };
   } else {

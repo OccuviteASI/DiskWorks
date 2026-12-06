@@ -4,6 +4,25 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.0 - 2026-12-06
+
+- **Security: only DiskWorks itself can talk to DiskWorks.** A web page open in your browser could
+  send commands to the running app (change settings, delete a backup, and while unlocked queue
+  disk operations). Requests from any other site, from sandboxed pages and through look-alike
+  host names are now refused and noted in the Log tab.
+- **Clone a drive** (Image tab): copy one drive straight onto another, sector by sector, with
+  read-back verification, for example when moving to a new SSD. The target must be at least as
+  large; extra space stays unallocated for the Disks tab to use.
+- **Drive health watch:** every 6 hours DiskWorks looks at each drive (Windows' own health status;
+  S.M.A.R.T. details while unlocked) and shows an alert when one starts to need attention or is
+  failing, once per change. Switch in Settings → Window.
+- **Backups to cloud, SFTP and network shares finish faster:** the backup's size is kept as a
+  running total and measured in full only once a day or after versions were removed, instead of
+  listing everything stored after every backup.
+- Backup cards are redrawn only when something on them changed, so a hover or an open menu is no
+  longer interrupted every 10 seconds.
+- Clean-up: unused styles and code removed; build actions updated.
+
 ## 0.8.22 - 2026-12-05
 
 - A skipped backup that continues keeps its percentage (the first one included): skipped at 34 %,

@@ -450,14 +450,11 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-jobs { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
 .bk-job { display: flex; gap: 16px; align-items: flex-start; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; border-left: 4px solid transparent; }
 .bk-job.on { border-left-color: var(--accent); }
-.bk-job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .bk-name { font-size: 15.5px; }
 .bk-route { font-size: 13.5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; overflow-wrap: anywhere; }
 .bk-route .arrow { color: var(--accent); font-weight: 700; }
 .bk-job-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: none; max-width: 330px; }
-.bk-empty { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; }
 .bk-cur { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
-.bk-events { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; max-height: 260px; overflow: auto; }
 .bk-ev { padding: 2px 0; white-space: pre-wrap; }
 .bk-ev.error { color: var(--bad); } .bk-ev.warn { color: var(--warn); } .bk-ev.done { color: var(--good); font-weight: 600; }
 .error.small, .good.small { font-size: 12.5px; padding: 4px 8px; margin-top: 2px; border-radius: 6px; }
@@ -527,10 +524,6 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-space-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 12px; }
 .bk-space-leg .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
 .bk-space-leg .sw.mine { background: var(--accent); } .bk-space-leg .sw.other { background: var(--soft); opacity: .55; } .bk-space-leg .sw.free { background: var(--good-soft); border: 1px solid var(--line); }
-.bk-logbox { padding: 10px 16px; }
-.bk-logtoggle { font: inherit; font-weight: 600; font-size: 13.5px; color: var(--muted); background: none; border: none; padding: 2px 0; cursor: pointer; }
-.bk-logtoggle:hover { color: var(--accent); }
-.bk-logbox .bk-events { margin-top: 8px; }
 .bk-prog { margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
 .bk-prog .progress { margin-top: 8px; background: var(--card); }
 .bk-prog-title { font-size: 13.5px; }
@@ -586,3 +579,6 @@ table.grid.isos tr.grp .fold { display: inline-block; width: 14px; }
 .bk-log .bk-logtoggle { display: block; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; font-weight: 700; color: var(--muted); background: none; border: none; padding: 2px 0; margin-bottom: 4px; cursor: pointer; }
 .bk-log .bk-logtoggle:hover { color: var(--accent); }
 .bk-log.folded { max-height: none; overflow: visible; }
+/* five image modes (0.9.0: Clone) */
+.modes { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+@media (max-width: 720px) { .modes { grid-template-columns: 1fr 1fr !important; } }

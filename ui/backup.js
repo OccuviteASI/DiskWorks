@@ -41,7 +41,11 @@ async function bkLoad() {
   $('#bkRemovedBtn').textContent = `Removed backups (${nr})`;
   $('#bkRemovedBtn').classList.toggle('hidden', !nr);
   if ($('#dlgBkRemoved').open) bkRemovedRender();
-  bkRenderJobs();
+  // redraw the cards only when something on them changed (at most once a minute for the "5 min ago" texts),
+  // so a hover, a click or an open menu is not interrupted every 10 seconds
+  const sig = JSON.stringify([r.jobs.map(j => ({ ...j, liveSpace: j.liveSpace && [Math.round(j.liveSpace.free / 1e8), j.liveSpace.total] })),
+                              r.state && r.state.running && r.state.job, Math.floor(Date.now() / 60000)]);
+  if (sig !== BK.sig) { BK.sig = sig; bkRenderJobs(); }
   bkRenderState(r.state);
 }
 

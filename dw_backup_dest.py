@@ -663,14 +663,6 @@ def forget_host_key(state_dir: str, host: str, port: int) -> bool:
 
 
 # -- S3-compatible ----------------------------------------------------------------------------------
-S3_PROVIDERS = {          # endpoint templates the UI offers ({region}, {account} filled in by the user)
-    "aws": "https://s3.{region}.amazonaws.com",
-    "b2": "https://s3.{region}.backblazeb2.com",
-    "wasabi": "https://s3.{region}.wasabisys.com",
-    "r2": "https://{account}.r2.cloudflarestorage.com",
-}
-
-
 def _endpoint(cfg: dict) -> str:
     ep = str(cfg.get("endpoint") or "").strip()
     if not ep:

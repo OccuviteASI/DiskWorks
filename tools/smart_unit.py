@@ -161,6 +161,41 @@ check(rep["verdict"] == "unknown" and rep["warnings"] == ["Unable to detect devi
 print("device names")
 check(dw_smart.device_for({"number": 2, "path": "\\\\.\\PhysicalDrive2"}) == ("/dev/pd2" if os.name == "nt" else "\\\\.\\PhysicalDrive2"), "windows -> /dev/pdN")
 
+print("health watch")
+
+
+class _WApp:
+    def __init__(self):
+        self.settings, self.ready, self.inv = {}, False, {"disks": []}
+
+    def current_inventory(self):
+        return self.inv
+
+    def helper_ready(self):
+        return self.ready
+
+    def save_settings(self):
+        pass
+
+
+wa = _WApp()
+w = dw_smart.Smart.__new__(dw_smart.Smart)
+w.app, w.cache = wa, {}
+wa.inv = {"disks": [{"id": "disk:0", "name": "Disk 0", "model": "SSD", "serial": "A1", "size": 1, "health": "Healthy"},
+                    {"id": "disk:1", "name": "Disk 1", "model": "HDD", "serial": "B2", "size": 1, "health": "Healthy"}]}
+check(w.watch_once() == [], "healthy drives: no alert")
+wa.inv["disks"][1]["health"] = "Warning"
+n = w.watch_once()
+check(len(n) == 1 and n[0][1] == "caution" and "Disk 1" in n[0][0], f"a drive turning Warning alerts once: {n}")
+check(w.watch_once() == [], "... and not again while it stays that way")
+wa.ready = True
+w.report = lambda disk, refresh=False: {"verdict": "bad" if disk == "disk:1" else "good", "reasons": ["8 reallocated sectors."]}
+n = w.watch_once()
+check(len(n) == 1 and n[0][1] == "bad" and "reallocated" in n[0][2], "S.M.A.R.T. turning Bad alerts again, with the reason")
+wa.settings["healthWatch"] = False
+wa.settings["healthSeen"] = {}
+check(w.watch_once() == [], "switched off: nothing")
+
 print()
 if FAILS:
     print(f"RESULT: {len(FAILS)} check(s) failed")

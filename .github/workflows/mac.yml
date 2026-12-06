@@ -21,11 +21,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Version
         id: ver
         run: echo "version=$(sed -nE 's/^VERSION = "([^"]+)".*/\1/p' diskworks.py)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: macOS backend unit checks
@@ -36,6 +36,7 @@ jobs:
           python tools/update_unit.py
           python tools/ventoy_unit.py
           python tools/backup_unit.py
+          python tools/server_unit.py
       - name: Build DiskWorks.app
         env:
           PYTHON: python

@@ -98,6 +98,8 @@
       <div class="mode-body"><div class="mode-icon">⇧</div><div><b>Back up a drive to a file</b><span>Whole disk or one partition → compressed image + manifest</span></div></div></label>
     <label class="mode-card"><input type="radio" name="imgmode" value="restore">
       <div class="mode-body"><div class="mode-icon">↺</div><div><b>Restore a backup</b><span>A DiskWorks backup or any raw image → back onto a drive</span></div></div></label>
+    <label class="mode-card"><input type="radio" name="imgmode" value="clone">
+      <div class="mode-body"><div class="mode-icon">⇄</div><div><b>Clone a drive</b><span>Copy one drive straight onto another (e.g. moving to a new SSD)</span></div></div></label>
     <label class="mode-card"><input type="radio" name="imgmode" value="ventoy">
       <div class="mode-body"><div class="mode-icon">☰</div><div><b>Multiboot USB (Ventoy)</b><span>Install or update Ventoy, then just copy ISOs onto the stick</span></div></div></label>
   </div>
@@ -433,6 +435,7 @@
         <label class="chk" id="setAutoBox"><input type="checkbox" id="setAutostart"> <span id="setAutoLabel">Start with Windows</span> (in the tray)</label>
       </div>
       <p class="hint" id="setTrayNote"></p>
+      <label class="chk"><input type="checkbox" id="setHealthWatch"> Watch drive health and alert me when a drive needs attention (checked every 6 hours; S.M.A.R.T. details while unlocked)</label>
       <button id="setQuit" class="btn small">Quit DiskWorks</button>
     </div>
   </div>

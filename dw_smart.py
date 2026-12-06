@@ -577,6 +577,68 @@ class Smart:
         self.jobs = jobs
         self.app = jobs.app
         self.cache: dict[str, dict] = {}
+        import threading
+        threading.Thread(target=self._watch_loop, daemon=True, name="health-watch").start()
+
+    # -- health watch (0.9.0): look at every drive now and then, alert when one turns Caution / Bad ------------
+    WATCH_EVERY = 6 * 3600
+
+    def watch_once(self) -> list[tuple[str, str, str]]:
+        """Check every disk: Windows' own health status (no rights needed) and, while unlocked, its S.M.A.R.T.
+        data. Returns [(disk name, verdict, reason)] for drives whose state got worse since the last look."""
+        app = self.app
+        if app.settings.get("healthWatch", True) is False:
+            return []
+        try:
+            disks = app.current_inventory().get("disks", [])
+        except RuntimeError:
+            return []
+        seen = dict(app.settings.get("healthSeen") or {})
+        rank = {"good": 0, "caution": 1, "bad": 2}
+        news = []
+        for d in disks:
+            if d.get("bus") == "Virtual" or not d.get("size"):
+                continue
+            key = d.get("serial") or d.get("uniqueId") or d["id"]
+            verdict, reason = "good", ""
+            osh = str(d.get("health") or "")
+            if osh in ("Warning", "Degraded", "Pred Fail"):
+                verdict, reason = "caution", f"The operating system reports its health as {osh}."
+            elif osh in ("Unhealthy", "Error"):
+                verdict, reason = "bad", f"The operating system reports its health as {osh}."
+            if app.helper_ready():
+                try:
+                    rep = self.report(d["id"], refresh=True)
+                    if rank.get(rep.get("verdict"), 0) > rank[verdict]:
+                        verdict, reason = rep["verdict"], (rep.get("reasons") or [""])[0]
+                except Exception:
+                    pass
+            if rank[verdict] > rank.get(seen.get(key, "good"), 0):
+                news.append((f"{d['name']} ({d.get('model') or 'disk'})", verdict, reason))
+            seen[key] = verdict
+        if seen != (app.settings.get("healthSeen") or {}):
+            app.settings["healthSeen"] = seen
+            app.save_settings()
+        return news
+
+    def _watch_loop(self) -> None:
+        if self.app.stop.wait(120):
+            return
+        while not self.app.stop.is_set():
+            try:
+                for name, verdict, reason in self.watch_once():
+                    word = "is failing" if verdict == "bad" else "needs attention"
+                    msg = f"{reason} Back up what is on it" + (" now and replace it." if verdict == "bad" else " and keep an eye on it.")
+                    self.app.info(f"Drive health: {name} {word}. {reason}")
+                    try:
+                        import dw_alert
+                        dw_alert.alert(f"DiskWorks: drive {name} {word}", msg.strip(), on_open=self.app.show_windows)
+                    except Exception:
+                        pass
+            except Exception as e:
+                self.app.info(f"Drive health watch failed: {e}")
+            if self.app.stop.wait(self.WATCH_EVERY):
+                return
 
     def handle_get(self, h, path: str, q: dict) -> bool:
         if path == "/api/smart":

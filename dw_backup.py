@@ -909,11 +909,14 @@ class Backup:
             result["pruned"] = pruned
             if j.get("maxBytes"):
                 self._make_room(repo, 0, j, after=True)
-            self._progress(phase="Measuring the backup")
-            try:
-                st["storeBytes"] = repo.usage()
-            except Exception:
-                pass
+            # the backup's size: a running total; measured in full (a listing of everything stored, slow on
+            # cloud / SFTP / SMB) only on a local drive, after versions were removed, or once a day
+            fresh = time.time() - float(st.get("measuredAt") or 0) < 86400 and st.get("storeBytes") is not None
+            if repo.dest.remote and fresh and not pruned:
+                st["storeBytes"] = int(st["storeBytes"]) + int(result.get("uploaded") or 0)
+            else:
+                self._progress(phase="Measuring the backup")
+                self._store_bytes(repo, j, fresh=True)
             snaps = repo.snapshots()
             st.update({"lastSuccess": t0, "lastError": None, "lastCancel": None, "alerted": False, "lastResult": result, "versions": len(snaps),
                        "newest": snaps[0]["ts"] if snaps else None, "oldest": snaps[-1]["ts"] if snaps else None})
@@ -978,15 +981,14 @@ class Backup:
             return
         want = (int(need * 1.05) + 256 * 2**20) if need or not after else 0
 
-        def short() -> tuple[int, str]:
+        def short(fresh: bool = False) -> tuple[int, str]:
             gaps = []
             if full:
                 sp = repo.dest.space()
                 if sp and sp.get("total"):
                     gaps.append((want - sp["free"], f"the destination has {_size(sp['free'])} free"))
             if cap:
-                used = repo.usage()
-                job.setdefault("state", {})["storeBytes"] = used
+                used = self._store_bytes(repo, job, fresh)
                 gaps.append((used + want - cap, f"this backup uses {_size(used)} of its {_size(cap)} limit"))
             return max(gaps, default=(0, ""))
 
@@ -1002,7 +1004,7 @@ class Backup:
             self._progress(phase="Making room: removing the oldest versions", current=_when(x["ts"]))
             repo.gc(cancel=self._cancelled)
             self._ev("warn", f"Removed the version from {_when(x['ts'])} to make room ({why})")
-            lack, why = short()
+            lack, why = short(fresh=True)
             if lack <= 0:
                 return
         if after:
@@ -1011,6 +1013,18 @@ class Backup:
             self._ev("warn", f"Not much room: {why}, and up to {_size(need)} may be new"
                              + (" (no older unlocked versions left to remove)" if snaps[1:] else "")
                              + ". The backup continues and stops if the space runs out.")
+
+    def _store_bytes(self, repo, job: dict, fresh: bool = False) -> int:
+        """What this backup takes at the destination; the remembered figure when it is under a day old."""
+        st = job.setdefault("state", {})
+        if not fresh and st.get("storeBytes") is not None and time.time() - float(st.get("measuredAt") or 0) < 86400:
+            return int(st["storeBytes"])
+        try:
+            st["storeBytes"] = repo.usage()
+            st["measuredAt"] = time.time()
+        except Exception as e:
+            self._ev("warn", f"Could not measure the backup's size: {e}")
+        return int(st.get("storeBytes") or 0)
 
     def _alert(self, name: str, err: str) -> None:
         try:

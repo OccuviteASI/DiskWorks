@@ -253,6 +253,7 @@ function updRender() {
   $('#setUpdGo').classList.toggle('hidden', !avail);
   $('#setUpdAuto').checked = !!st.updateCheck;
   $('#setUpdInstall').checked = !!st.updateInstall;
+  $('#setHealthWatch').checked = S.settings.healthWatch !== false;
   $('#setUpdInstall').disabled = !st.updateCheck;
   $('#setUpdWait').textContent = st.updateInstall && avail && st.autoWaiting ? `DiskWorks ${st.latest} installs automatically once ${st.autoWaiting === 'the window is open' ? 'the window is closed to the tray' : 'nothing is running'} (now: ${st.autoWaiting}).` : '';
   $('#setUpdWait').classList.toggle('hidden', !$('#setUpdWait').textContent);
@@ -405,6 +406,7 @@ function wireUpdates() {
   $('#updNowBtn').onclick = updStartNow;
   $('#setUpdAuto').onchange = e => save({ updateCheck: e.target.checked });
   $('#setUpdInstall').onchange = e => save({ updateInstall: e.target.checked });
+  $('#setHealthWatch').onchange = e => save({ healthWatch: e.target.checked });
   $('#setTrayMin').onchange = e => save({ trayMinimize: e.target.checked });
   $('#setTrayClose').onchange = e => save({ trayClose: e.target.checked });
   $('#setAutostart').onchange = async e => {
