@@ -48,7 +48,7 @@ class UnbufferedFile:
             self._wt = wt
             self._ctypes = ctypes
         else:
-            flags = (os.O_RDWR | os.O_CREAT | os.O_TRUNC if write else os.O_RDONLY) | getattr(os, "O_CLOEXEC", 0)
+            flags = (os.O_RDWR | os.O_CREAT | os.O_TRUNC if write else os.O_RDWR) | getattr(os, "O_CLOEXEC", 0)
             if not IS_MAC and hasattr(os, "O_DIRECT"):
                 flags |= os.O_DIRECT
             self.fd = os.open(path, flags, 0o600)
@@ -62,6 +62,12 @@ class UnbufferedFile:
             self.k32.SetFilePointerEx(self.h, 0, None, 0)
         else:
             os.lseek(self.fd, 0, os.SEEK_SET)
+
+    def seek(self, offset: int) -> None:
+        if IS_WIN:
+            self.k32.SetFilePointerEx(self.h, offset, None, 0)
+        else:
+            os.lseek(self.fd, offset, os.SEEK_SET)
 
     def write(self, mv) -> int:
         if IS_WIN:
@@ -226,11 +232,34 @@ class SpeedTest:
         self.stop_flag.clear()
         self.events.clear()
         self.state = {"running": True, "target": root, "path": path, "folder": folder, "phase": "write", "sizeMB": size_mb, "block": block,
-                      "runs": [], "current": None, "error": None, "started": time.time(), "finished": None, "loop": loop}
+                      "runs": [], "current": None, "error": None, "started": time.time(), "finished": None, "loop": loop,
+                      "random": bool(body.get("random", True))}
         self.thread = threading.Thread(target=self._run, args=(root, path, size_mb, block, loop), daemon=True, name="speedtest")
         self.thread.start()
         self.app.info(f"Speed test started on {root} ({size_mb} MB, {block // 1024} KiB blocks, file in {folder})")
         return {"ok": True}
+
+    def _random(self, path: str, total: int, write: bool, mv, seconds: float = 3.0) -> dict | None:
+        import random
+        f = UnbufferedFile(path, write=False)
+        try:
+            blocks = max(1, total // 4096)
+            small = mv[:4096]
+            n, t0 = 0, time.time()
+            while time.time() - t0 < seconds and not self.stop_flag.is_set():
+                f.seek(random.randrange(blocks) * 4096)
+                got = f.write(small) if write else f.read(small)
+                if got <= 0:
+                    return None
+                n += 1
+            if write:
+                f.flush()
+            el = time.time() - t0
+            return {"iops": round(n / el), "mbps": round(n * 4096 / el / MB, 2)} if el > 0 and n else None
+        except OSError:
+            return None
+        finally:
+            f.close()
 
     def _run(self, root: str, path: str, size_mb: int, block: int, loop: bool) -> None:
         total = (size_mb * MB // block) * block
@@ -271,6 +300,16 @@ class SpeedTest:
                         self.events.push({"type": "phase", "phase": phase, "mbps": run[phase], "seconds": round(el, 2)})
                     finally:
                         f.close()
+                # 4 KiB random read and write inside the test file (what many small files feel like), 3 s each
+                if run["write"] is not None and run["read"] is not None and self.state.get("random", True):
+                    for phase in ("rread", "rwrite"):
+                        if self.stop_flag.is_set():
+                            break
+                        self.state["phase"] = phase
+                        res = self._random(path, total, phase == "rwrite", mv)
+                        if res:
+                            run[phase] = res
+                            self.events.push({"type": "phase4k", "phase": phase, **res})
                 if run["write"] is not None and run["read"] is not None:
                     self.state["runs"].append(run)
                     self.events.push({"type": "run", "run": run, "n": len(self.state["runs"])})

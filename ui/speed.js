@@ -69,7 +69,7 @@ function renderWill() {
 }
 function renderRuns() {
   const rows = SP.runs.slice().reverse().slice(0, 30);
-  $('#spRuns tbody').innerHTML = rows.map((x, i) => `<tr><td>${SP.runs.length - i}</td><td class="num">${x.write}</td><td class="num">${x.read}</td><td>${fmtWhen(x.ts)}</td></tr>`).join('') || '<tr><td colspan="4" class="hint">No complete runs yet.</td></tr>';
+  $('#spRuns tbody').innerHTML = rows.map((x, i) => `<tr><td>${SP.runs.length - i}</td><td class="num">${x.write}</td><td class="num">${x.read}</td><td class="num">${x.rwrite ? x.rwrite.iops.toLocaleString() : '—'}</td><td class="num">${x.rread ? x.rread.iops.toLocaleString() : '—'}</td><td>${fmtWhen(x.ts)}</td></tr>`).join('') || '<tr><td colspan="6" class="hint">No complete runs yet.</td></tr>';
   if (SP.runs.length) {
     const avg = k => (SP.runs.reduce((a, x) => a + x[k], 0) / SP.runs.length).toFixed(1);
     $('#spRunCount').textContent = `· ${SP.runs.length} run${SP.runs.length > 1 ? 's' : ''} · average write ${avg('write')} / read ${avg('read')} MB/s`;
@@ -86,7 +86,8 @@ async function startSpeed() {
   const root = $('#spTarget').value;
   if (!root) { toast('Pick a drive first'); return; }
   $('#spError').classList.add('hidden');
-  const r = await api('/api/speed/start', { root, sizeMB: +$('#spSize').value, block: +$('#spBlock').value, loop: $('#spLoop').checked });
+  const r = await api('/api/speed/start', { root, sizeMB: +$('#spSize').value, block: +$('#spBlock').value, loop: $('#spLoop').checked, random: $('#spRandom').checked });
+  SP.k4 = {}; $('#sp4k').classList.add('hidden');
   if (r.error) { $('#spError').textContent = r.error; $('#spError').classList.remove('hidden'); return; }
   SP.runs = []; SP.since = 0; SP.live = { write: null, read: null }; SP.last = { write: null, read: null };
   setGauge($('#gWrite'), null, ''); setGauge($('#gRead'), null, ''); renderRuns(); renderWill();
@@ -109,6 +110,13 @@ async function pollSpeed() {
       SP.last[x.phase] = x.mbps; SP.live[x.phase] = x.mbps; rescale(x.mbps);
       setGauge(x.phase === 'write' ? $('#gWrite') : $('#gRead'), x.mbps, `${x.mbps} MB/s over ${x.seconds} s`);
       renderWill();
+    } else if (x.type === 'phase4k') {
+      SP.k4 = SP.k4 || {}; SP.k4[x.phase] = x;
+      const part = (k, name) => SP.k4[k] ? `${name} <b>${SP.k4[k].iops.toLocaleString()} IOPS</b> (${SP.k4[k].mbps} MB/s)` : '';
+      $('#sp4k').innerHTML = 'Small files (4K random, one at a time): ' + [part('rread', 'read'), part('rwrite', 'write')].filter(Boolean).join(' · ')
+        + '<span class="hint"> — a hard disk manages around 100, a USB stick tens to a few thousand, an SSD many thousands</span>';
+      $('#sp4k').classList.remove('hidden');
+      $('#spStatus').textContent = `Testing ${ev.state.target} — small files (4K random)`;
     } else if (x.type === 'run') {
       SP.runs.push(x.run); renderRuns();
     } else if (x.type === 'error') {

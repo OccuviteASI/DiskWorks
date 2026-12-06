@@ -20,6 +20,7 @@ const LINKS = {
   backup: { label: () => 'Back up…', kinds: ['part', 'disk'] },
   write:  { label: () => 'Write an image to this disk…', kinds: ['disk'] },
   health: { label: () => 'Drive health (S.M.A.R.T.)…', kinds: ['disk'] },
+  test:   { label: () => 'Test or erase drive…', kinds: ['disk'] },
 };
 S.smart = {};   // disk id -> last health summary (for the chips on the disk bars)
 
@@ -119,6 +120,88 @@ function runAction(id, sel) {
   }
   if (id === 'write') { window.openImageFor && window.openImageFor('write', sel.id, null); }
   if (id === 'health') openHealth(sel.id);
+  if (id === 'test') openSurface(sel.id);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Test or erase a drive (0.9.1): surface scan, capacity test, secure erase  */
+/* ------------------------------------------------------------------------ */
+const SF = { disk: null, timer: null, seq: 0, running: false };
+function openSurface(diskId) {
+  const d = findDisk(diskId); if (!d) return;
+  SF.disk = diskId;
+  $('#sfTitle').textContent = `Test or erase — ${d.name} · ${d.model || 'disk'} · ${fmtBytes(d.size)}`;
+  $('#sfResult').innerHTML = ''; $('#sfProg').classList.add('hidden'); $('#sfErr').classList.add('hidden');
+  const sys = d.system || d.boot;
+  $$('input[name=sfMode]').forEach(r => { r.disabled = sys && r.value !== 'scan'; });
+  $('input[name=sfMode][value=scan]').checked = true;
+  $('#sfSysNote').classList.toggle('hidden', !sys);
+  sfSync();
+  openDlg('#dlgSurface');
+}
+function sfMode() { return ($('input[name=sfMode]:checked') || {}).value || 'scan'; }
+function sfSync() {
+  const m = sfMode();
+  $('#sfGo').textContent = { scan: 'Start reading', test: 'Erase and test…', zeros: 'Erase drive…', random: 'Erase drive…' }[m];
+  $('#sfGo').classList.toggle('danger', m !== 'scan'); $('#sfGo').classList.toggle('primary', m === 'scan');
+  $('#sfGo').disabled = SF.running; $('#sfCancel').disabled = !SF.running;
+}
+$$('input[name=sfMode]').forEach(r => r.addEventListener('change', sfSync));
+$('#sfGo').addEventListener('click', async () => {
+  const d = findDisk(SF.disk); if (!d) return;
+  const m = sfMode();
+  $('#sfErr').classList.add('hidden');
+  if (S.status?.helper?.state !== 'ready') { toast('Unlock first: reading and writing a whole drive needs administrator rights.', 5000); $('#helperPill').click(); return; }
+  let r;
+  if (m === 'scan') r = await api('/api/surface/scan', { disk: SF.disk });
+  else {
+    const ok = await confirmTyped(m === 'test' ? `Erase ${d.name} to test it?` : `Erase ${d.name}?`,
+      `<p><b>${esc(d.model || d.name)}</b> · ${fmtBytes(d.size)}</p><p>Every byte on it will be overwritten${m === 'test' ? ' with a test pattern and read back' : m === 'zeros' ? ' with zeros' : ' with random data'}. Nothing on it can be recovered afterwards.</p>`,
+      d.model || d.name, 'Erase now');
+    if (!ok) return;
+    r = await api('/api/surface/fill', { disk: SF.disk, pattern: m, verify: $('#sfVerify').checked, confirm: true });
+  }
+  if (r.error) { $('#sfErr').textContent = r.error; $('#sfErr').classList.remove('hidden'); return; }
+  SF.running = true; SF.seq = 0; $('#sfResult').innerHTML = ''; $('#sfProg').classList.remove('hidden'); $('#sfBar').style.width = '0%'; $('#sfMsg').textContent = 'Starting…';
+  sfSync();
+  clearInterval(SF.timer); SF.timer = setInterval(sfPoll, 500);
+});
+$('#sfCancel').addEventListener('click', () => api('/api/image/cancel', {}));
+async function sfPoll() {
+  const r = await api(`/api/image/events?since=${SF.seq}`);
+  if (r.error || !r.events) return;
+  for (const e of r.events) {
+    SF.seq = e.seq;
+    if (e.type === 'progress') {
+      const pct = e.total ? 100 * e.bytes / e.total : 0;
+      $('#sfBar').style.width = pct.toFixed(1) + '%';
+      const ph = { scan: 'Reading', write: 'Writing', verify: 'Reading back' }[e.phase] || e.phase;
+      $('#sfMsg').textContent = `${ph} · ${fmtBytes(e.bytes)} of ${fmtBytes(e.total)} · ${Math.round(pct)} % · ${fmtBytes(e.speed)}/s${e.eta ? ' · ' + fmtDuration(e.eta) + ' left' : ''}`;
+    } else if (e.type === 'done') {
+      clearInterval(SF.timer); SF.running = false; sfSync();
+      $('#sfBar').style.width = '100%';
+      if (!e.ok) { $('#sfMsg').textContent = 'Stopped'; $('#sfResult').innerHTML = `<div class="error">${esc(e.error)}</div>`; return; }
+      $('#sfMsg').textContent = 'Finished';
+      $('#sfResult').innerHTML = sfVerdict(e.result || {});
+      if ((e.result || {}).kind !== 'scan') loadInventory(true);
+    }
+  }
+}
+function sfVerdict(r) {
+  const took = `in ${fmtDuration(r.elapsed || 0)}`;
+  if (r.kind === 'scan') {
+    if (!r.badRanges) return `<div class="good">Every sector could be read (${fmtBytes(r.size)} ${took}, ${fmtBytes(r.speed)}/s on average)${r.slowBlocks ? `; ${r.slowBlocks} spots answered slowly (over 2 s), which can be an early sign of wear` : ''}.</div>`;
+    return `<div class="error"><b>${r.badRanges} unreadable area${r.badRanges === 1 ? '' : 's'}</b>, ${fmtBytes(r.badBytes)} in total. Back up what you can and replace this drive.</div>
+      <pre>${r.bad.slice(0, 40).map(b => `at ${fmtBytes(b[0])}: ${fmtBytes(b[1])}`).join('\n')}${r.badRanges > 40 ? '\n…' : ''}</pre>`;
+  }
+  if (r.writeError) return `<div class="error">Writing failed at ${fmtBytes(r.writeError.offset)} of ${fmtBytes(r.size)}: ${esc(r.writeError.message)}. The drive is faulty${r.kind === 'test' ? ' or smaller than it claims' : ''}.</div>`;
+  if (r.kind === 'test') {
+    if (r.verified) return `<div class="good">Genuine: all ${fmtBytes(r.size)} were written and read back correctly (${took}). The drive is now empty; create a partition on it on the Disks tab.</div>`;
+    if (r.verified === null) return `<div class="note">Pattern written (${took}); not read back.</div>`;
+    return `<div class="error"><b>This drive does not hold what it claims.</b> Only ${fmtBytes(r.goodBytes)} of the ${fmtBytes(r.size)} written came back correctly (first wrong data at ${fmtBytes(r.firstBad)}): its real capacity is about ${fmtBytes(r.goodBytes)}. Do not trust it with files.</div>`;
+  }
+  if (r.verified === false) return `<div class="error">Overwritten, but ${r.badBlocks} blocks did not read back as written (first at ${fmtBytes(r.firstBad)}). The drive is faulty.</div>`;
+  return `<div class="good">Erased: all ${fmtBytes(r.written)} overwritten with ${r.kind === 'zeros' ? 'zeros' : 'random data'}${r.verified ? ' and read back to confirm' : ''} (${took}). On an SSD, spare areas the drive manages itself are beyond any overwrite.</div>`;
 }
 
 /* ------------------------------------------------------------------------ */

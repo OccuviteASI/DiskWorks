@@ -4,6 +4,23 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.1 - 2026-12-06
+
+- **Test or erase a drive** (Disks tab, a drive's actions):
+  - *Read test*: reads every sector and lists what cannot be read; changes nothing.
+  - *Capacity test*: fills the drive with a pattern and reads it back; catches counterfeit USB
+    sticks and cards that hold less than they claim and says how much they really hold. Erases the
+    drive.
+  - *Secure erase* with zeros or random data, one full pass, read back to confirm.
+  The drive that runs the operating system can only be read; erasing asks you to type the drive's
+  name.
+- **Find duplicates** (Space tab): files with identical contents on a drive or folder, largest
+  saving first. Tick copies (or "all but the oldest of each") and move them to the Recycle Bin; one
+  copy of every file always stays.
+- **Small-file speed** (Speed tab): after the usual write and read test, a 4K random read and write
+  test shows operations per second, which is what opening many small files or running programs
+  depends on.
+
 ## 0.9.0 - 2026-12-06
 
 - **Security: only DiskWorks itself can talk to DiskWorks.** A web page open in your browser could

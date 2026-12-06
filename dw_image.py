@@ -641,6 +641,12 @@ class ImageJobs:
         if path == "/api/image/verify":
             h._json(self.start("image_verify", body, "Verifying"))
             return True
+        if path == "/api/surface/scan":
+            h._json(self.start("surface_scan", body, "Reading the whole drive"))
+            return True
+        if path == "/api/surface/fill":
+            h._json(self.start("surface_fill", body, "Testing the drive" if body.get("pattern") == "test" else "Erasing the drive"))
+            return True
         if path.startswith("/api/catalog") and self.catalog.handle_post(h, path, body):
             return True
         if path == "/api/ventoy/check":
@@ -768,6 +774,10 @@ class ImageJobs:
                         raise RuntimeError("The source and the target are the same drive.")
                     if int(src["size"]) > int(disk["size"]):
                         raise RuntimeError(f"{disk['name']} is smaller than {src['name']}; a clone needs a target at least as large.")
+            if verb == "surface_fill":
+                _guard_target(disk, False)
+                if not body.get("confirm"):
+                    raise RuntimeError("Confirm the target drive first.")
             if verb in ("ventoy_install", "ventoy_update"):
                 _guard_target(disk, False)
                 if not body.get("confirm"):
@@ -776,7 +786,7 @@ class ImageJobs:
                 dw_ventoy.release_files(self.app.sd, str(body.get("version") or ""))
             if verb == "image_read" and not body.get("dest"):
                 raise RuntimeError("Choose where to save the backup.")
-            args = {k: body.get(k) for k in ("path", "source", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
+            args = {k: body.get(k) for k in ("pattern", "path", "source", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
             self.events.clear()
             self.state = {"running": True, "kind": verb, "phase": "start", "progress": None, "result": None, "error": None,
                           "started": time.time(), "finished": None, "title": title, "disk": disk["name"], "model": disk.get("model")}

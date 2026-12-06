@@ -75,6 +75,8 @@ jobs:
           python tools/ventoy_unit.py
           python tools/backup_unit.py
           python tools/server_unit.py
+          python tools/surface_unit.py
+          python tools/dupes_unit.py
       - name: Build DiskWorks.exe
         run: |
           set -o pipefail
@@ -151,6 +153,8 @@ jobs:
           python tools/ventoy_unit.py
           python tools/backup_unit.py
           python tools/server_unit.py
+          python tools/surface_unit.py
+          python tools/dupes_unit.py
       - name: Build DiskWorks
         run: |
           set -o pipefail

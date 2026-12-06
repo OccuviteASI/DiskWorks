@@ -44,6 +44,11 @@ def verbs(helper) -> dict:
         out.update(dw_ventoy.helper_verbs(helper))
     except ImportError:
         pass
+    try:
+        import dw_surface
+        out.update(dw_surface.helper_verbs(helper))
+    except ImportError:
+        pass
     return out
 
 

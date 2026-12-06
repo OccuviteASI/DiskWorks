@@ -45,6 +45,12 @@ class Jobs:
             self.space = dw_space.SpaceScan(app)
         except ImportError:
             pass
+        self.dupes = None
+        try:
+            import dw_dupes
+            self.dupes = dw_dupes.Dupes(app)
+        except ImportError:
+            pass
         self.backup = None
         try:
             import dw_backup
@@ -95,6 +101,8 @@ class Jobs:
             return True
         if self.smart and self.smart.handle_get(h, path, q):
             return True
+        if self.dupes and path.startswith("/api/dupes") and self.dupes.handle_get(h, path, q):
+            return True
         if self.backup and path.startswith("/api/backup/") and self.backup.handle_get(h, path, q):
             return True
         return False
@@ -130,6 +138,8 @@ class Jobs:
         if self.space and self.space.handle_post(h, path, body):
             return True
         if self.smart and self.smart.handle_post(h, path, body):
+            return True
+        if self.dupes and path.startswith("/api/dupes") and self.dupes.handle_post(h, path, body):
             return True
         if self.backup and path.startswith("/api/backup/") and self.backup.handle_post(h, path, body):
             return True

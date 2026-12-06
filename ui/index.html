@@ -143,6 +143,7 @@
       <label class="fld">Test size <select id="spSize"><option value="100">100 MB</option><option value="500">500 MB</option><option value="1000" selected>1 GB</option><option value="5000">5 GB</option></select></label>
       <label class="fld">Block <select id="spBlock"><option value="65536">64 KiB</option><option value="262144">256 KiB</option><option value="1048576" selected>1 MiB</option><option value="4194304">4 MiB</option><option value="8388608">8 MiB</option></select></label>
       <label class="chk"><input type="checkbox" id="spLoop" checked> Repeat until stopped</label>
+      <label class="chk" title="Small 4 KiB reads and writes at random places: what opening many small files or running programs feels like"><input type="checkbox" id="spRandom" checked> Small-file test (4K random)</label>
       <span class="grow"></span>
       <button id="spStart" class="btn primary">Start</button>
       <button id="spStop" class="btn" disabled>Stop</button>
@@ -153,6 +154,7 @@
       <div class="gauge" id="gRead"><div class="glbl">READ</div><svg viewBox="0 0 200 120"></svg><div class="gval"><b>—</b><span>MB/s</span></div><div class="gsub"></div></div>
     </div>
     <div class="row" style="margin-top:6px"><span id="spStatus" class="hint"></span></div>
+    <div id="sp4k" class="note hidden"></div>
   </section>
   <div class="layout">
     <section class="card">
@@ -161,7 +163,7 @@
     </section>
     <section class="card">
       <h2>Runs <span class="soft" id="spRunCount"></span></h2>
-      <div class="tablewrap"><table class="grid" id="spRuns"><thead><tr><th>#</th><th class="num">Write MB/s</th><th class="num">Read MB/s</th><th>When</th></tr></thead><tbody></tbody></table></div>
+      <div class="tablewrap"><table class="grid" id="spRuns"><thead><tr><th>#</th><th class="num">Write MB/s</th><th class="num">Read MB/s</th><th class="num">4K write IOPS</th><th class="num">4K read IOPS</th><th>When</th></tr></thead><tbody></tbody></table></div>
     </section>
   </div>
 </section>
@@ -175,6 +177,7 @@
       <select id="spcTarget"></select>
       <button id="spcScan" class="btn primary">Scan</button>
       <button id="spcStop" class="btn" disabled>Stop</button>
+      <button id="spcDupes" class="btn" title="Find files with identical contents on this drive or folder">Find duplicates…</button>
       <span class="grow"></span>
       <span id="spcStatus" class="hint"></span>
     </div>
@@ -456,6 +459,31 @@
   <div class="dlg-body" id="upBody"></div>
 </dialog>
 
+<dialog id="dlgSurface" class="dlg">
+  <div class="dlg-head"><h3 id="sfTitle">Test or erase</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body">
+    <label class="bk-rmopt"><input type="radio" name="sfMode" value="scan" checked><span><b>Read test</b><span class="hint">Reads every sector and lists what cannot be read. Nothing on the drive is changed.</span></span></label>
+    <label class="bk-rmopt"><input type="radio" name="sfMode" value="test"><span><b>Capacity test (erases the drive)</b><span class="hint">Fills the drive with a pattern and reads it back: finds counterfeit USB sticks and cards that hold less than they claim, and bad areas.</span></span></label>
+    <label class="bk-rmopt"><input type="radio" name="sfMode" value="zeros"><span><b>Secure erase with zeros</b><span class="hint">Overwrites every byte once, so nothing can be recovered. Enough for today's drives.</span></span></label>
+    <label class="bk-rmopt"><input type="radio" name="sfMode" value="random"><span><b>Secure erase with random data</b><span class="hint">The same with random data, for drives that will hold encrypted data or when a policy asks for it.</span></span></label>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="sfVerify" checked> Read everything back afterwards to confirm (doubles the time)</label>
+    <p class="hint warnish hidden" id="sfSysNote">This drive runs the operating system, so it can only be read.</p>
+    <div id="sfProg" class="hidden"><div class="progress"><div class="bar" id="sfBar"></div><span class="msg" id="sfMsg"></span></div></div>
+    <div id="sfResult" style="margin-top:8px"></div>
+  </div>
+  <div class="dlg-foot"><div id="sfErr" class="error grow hidden"></div><span class="grow"></span><button class="btn" id="sfCancel" disabled>Cancel</button><button class="btn primary" id="sfGo">Start reading</button></div>
+</dialog>
+
+<dialog id="dlgDupes" class="dlg wide">
+  <div class="dlg-head"><h3 id="dpTitle">Duplicate files</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body">
+    <div class="row wrap"><label class="fld">Ignore files smaller than <select id="dpMin"><option value="1024">1 KB</option><option value="102400">100 KB</option><option value="1048576" selected>1 MB</option><option value="10485760">10 MB</option><option value="104857600">100 MB</option></select></label>
+      <button class="btn primary small" id="dpScan">Search</button><button class="btn small" id="dpStop" disabled>Stop</button><span id="dpStatus" class="hint"></span></div>
+    <div id="dpList" class="dp-list"></div>
+  </div>
+  <div class="dlg-foot"><span id="dpSel" class="hint grow"></span><button class="btn small" id="dpAuto">Tick all but the oldest of each</button><button class="btn danger" id="dpDelete" disabled>Move ticked to the Recycle Bin</button></div>
+</dialog>
+
 <dialog id="dlgHealth" class="dlg wide">
   <div class="dlg-head"><h3 id="hlTitle">Drive health</h3><button class="icon-btn" data-close>✕</button></div>
   <div class="dlg-body" id="hlBody"></div>
@@ -486,5 +514,6 @@
 <script src="/ui/speed.js"></script>
 <script src="/ui/space.js"></script>
 <script src="/ui/backup.js"></script>
+<script src="/ui/dupes.js"></script>
 </body>
 </html>
