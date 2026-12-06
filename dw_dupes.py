@@ -143,15 +143,29 @@ def find(root: str, min_size: int, st: dict, stop) -> list[dict]:
                     st["files"] += 1
                     if s.st_size < min_size:
                         continue
-                    if s.st_ino and s.st_nlink > 1:
-                        key = (s.st_dev, s.st_ino)
-                        if key in seen_inodes:
-                            continue                  # another name of a file already listed
-                        seen_inodes.add(key)
                     by_size.setdefault(s.st_size, []).append((e.path, s.st_mtime))
             except OSError:
                 continue
-    cands = {k: v for k, v in by_size.items() if len(v) > 1}
+    cands = {}
+    for size, files in by_size.items():
+        if len(files) < 2:
+            continue
+        # hard links: several names of one file are not duplicates. A folder listing does not say so on
+        # Windows (no file id / link count there), so the candidates are looked at one by one.
+        uniq = []
+        for p, m in files:
+            try:
+                s = os.stat(p)
+            except OSError:
+                continue
+            if s.st_ino and s.st_nlink > 1:
+                key = (s.st_dev, s.st_ino)
+                if key in seen_inodes:
+                    continue
+                seen_inodes.add(key)
+            uniq.append((p, m))
+        if len(uniq) > 1:
+            cands[size] = uniq
     st.update({"phase": "Comparing", "candidates": sum(len(v) for v in cands.values())})
     # same first 64 KiB
     stage2: list[tuple[int, list]] = []

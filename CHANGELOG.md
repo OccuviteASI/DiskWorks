@@ -4,6 +4,12 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.2 - 2026-12-06
+
+- Everything listed under 0.9.1 (which was not published), with one fix found by the Windows
+  build: the duplicate finder no longer lists a hard link (a second name of the same file) as a
+  duplicate on Windows.
+
 ## 0.9.1 - 2026-12-06
 
 - **Test or erase a drive** (Disks tab, a drive's actions):
