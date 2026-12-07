@@ -30,7 +30,8 @@ class Dupes:
     def handle_get(self, h, path: str, q: dict) -> bool:
         if path == "/api/dupes":
             n = int(q.get("n", ["200"])[0])
-            h._json({"state": self.state, "root": self.root, "groups": self.groups[:n], "total": len(self.groups)})
+            h._json({"state": self.state, "root": self.root, "groups": self.groups[:n], "total": len(self.groups),
+                     "network": bool(self.root and dw_space.is_network(self.root))})
             return True
         return False
 
@@ -43,7 +44,7 @@ class Dupes:
             h._json({"ok": True})
             return True
         if path == "/api/dupes/delete":
-            h._json(self.delete([str(p) for p in body.get("paths") or []]))
+            h._json(self.delete([str(p) for p in body.get("paths") or []], bool(body.get("permanent"))))
             return True
         return False
 
@@ -73,8 +74,12 @@ class Dupes:
         finally:
             st["running"] = False
 
-    def delete(self, paths: list[str]) -> dict:
-        """Move the chosen copies to the Recycle Bin / Trash. Refuses to take every copy of a group."""
+    def delete(self, paths: list[str], permanent: bool = False) -> dict:
+        """Move the chosen copies to the Recycle Bin / Trash (on a network share, which has none: delete
+        them for good, and only when asked to). Refuses to take every copy of a group."""
+        network = bool(self.root and dw_space.is_network(self.root))
+        if network and not permanent:
+            raise RuntimeError("A network share has no Recycle Bin / Trash; the copies would be deleted for good. Confirm that first.")
         chosen = {os.path.normcase(os.path.abspath(p)) for p in paths}
         known = {os.path.normcase(f["path"]): g for g in self.groups for f in g["files"]}
         if not chosen or not chosen <= set(known):
@@ -91,14 +96,17 @@ class Dupes:
                     st = os.stat(f["path"])
                     if st.st_size != g["size"] or st.st_mtime != f["mtime"]:
                         raise RuntimeError("it changed since the search")
-                    dw_space.trash(f["path"])
+                    if network:
+                        os.remove(f["path"])
+                    else:
+                        dw_space.trash(f["path"])
                     freed += g["size"]
                     done.append(f["path"])
                     g["files"].remove(f)
                 except Exception as e:
                     errors.append(f"{f['path']}: {e}")
         self.groups = [g for g in self.groups if len(g["files"]) > 1]
-        self.app.info(f"Duplicates: moved {len(done)} file(s) ({freed:,} bytes) to the Recycle Bin / Trash" + (f"; {len(errors)} failed" if errors else ""))
+        self.app.info(f"Duplicates: {'deleted' if network else 'moved'} {len(done)} file(s) ({freed:,} bytes) {'for good (network share)' if network else 'to the Recycle Bin / Trash'}" + (f"; {len(errors)} failed" if errors else ""))
         return {"ok": not errors, "deleted": done, "freed": freed, "errors": errors}
 
 

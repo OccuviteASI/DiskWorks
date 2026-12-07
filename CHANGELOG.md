@@ -4,6 +4,16 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.3 - 2026-12-07
+
+- **Space tab: network shares and any folder.** Mapped network drives (and mounted shares on Linux
+  and macOS) are in the list by themselves; **Other folder or share…** takes a typed or pasted
+  path such as `\\\\server\\share\\folder`, or a folder you browse to, and remembers the last
+  eight. Both **Scan** and **Find duplicates** work on them.
+- A network share has no Recycle Bin, so there *Move to Recycle Bin* is switched off (only *Delete
+  permanently*), and duplicates are deleted for good after you type "delete" to confirm.
+- A share that needs a sign-in: open it once in File Explorer, then use it in DiskWorks.
+
 ## 0.9.2 - 2026-12-06
 
 - Everything listed under 0.9.1 (which was not published), with one fix found by the Windows

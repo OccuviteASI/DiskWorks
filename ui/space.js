@@ -11,11 +11,39 @@ function fillSpaceTargets() {
   api('/api/space/targets').then(r => {
     if (r.error) return;
     const sel = $('#spcTarget'); const cur = sel.value;
-    sel.innerHTML = (r.targets || []).map(t => `<option value="${esc(t.root)}" data-size="${t.size || ''}">${esc(t.root)}${t.title ? ' · ' + esc(t.title) : ''}${t.disk ? ' · ' + esc(t.disk) : ''}${t.used != null ? ' · ' + fmtBytes(t.used) + ' used' : ''}${t.system ? ' · system' : ''}</option>`).join('')
+    SC.targets = r.targets || [];
+    sel.innerHTML = SC.targets.map(t => `<option value="${esc(t.root)}" data-size="${t.size || ''}">${esc(t.root)}${t.title ? ' · ' + esc(t.title) : ''}${t.disk ? ' · ' + esc(t.disk) : ''}${t.used != null ? ' · ' + fmtBytes(t.used) + ' used' : ''}${t.system ? ' · system' : ''}</option>`).join('')
       || '<option value="">No drive found</option>';
-    if (cur && [...sel.options].some(o => o.value === cur)) sel.value = cur;
+    const want = SC.wantTarget || cur; SC.wantTarget = null;
+    if (want && [...sel.options].some(o => o.value === want)) sel.value = want;
   });
 }
+/* any folder or network share as the place to scan / search for duplicates */
+$('#spcOther').onclick = () => {
+  $('#spcLocPath').value = ''; $('#spcLocErr').classList.add('hidden');
+  const custom = (SC.targets || []).filter(t => t.custom);
+  $('#spcLocRecent').innerHTML = custom.map(t => `<span class="chip" data-p="${esc(t.root)}">${esc(t.root)} <b data-x="${esc(t.root)}" title="Remove from the list">✕</b></span>`).join('');
+  openDlg('#dlgSpcLoc'); setTimeout(() => $('#spcLocPath').focus(), 50);
+};
+$('#spcLocRecent').onclick = async e => {
+  const x = e.target.closest('[data-x]');
+  if (x) { await api('/api/space/location', { path: x.dataset.x, forget: true }); x.closest('.chip').remove(); fillSpaceTargets(); return; }
+  const c = e.target.closest('.chip'); if (c) $('#spcLocPath').value = c.dataset.p;
+};
+$('#spcLocBrowse').onclick = async () => {
+  const r = await api('/api/space/pickdir', {});
+  if (r.manual) toast('Type the path (the browser cannot open a folder picker)', 4000); else if (r.path) $('#spcLocPath').value = r.path;
+};
+$('#spcLocPath').addEventListener('keydown', e => { if (e.key === 'Enter') $('#spcLocUse').click(); });
+$('#spcLocUse').onclick = async () => {
+  const b = $('#spcLocUse'); b.disabled = true;
+  const r = await api('/api/space/location', { path: $('#spcLocPath').value });
+  b.disabled = false;
+  if (r.error) { $('#spcLocErr').textContent = r.error; $('#spcLocErr').classList.remove('hidden'); return; }
+  closeDlg('#dlgSpcLoc');
+  SC.wantTarget = r.root; fillSpaceTargets();
+  toast(r.network ? 'Network share added. Scanning over the network is slower than a local drive.' : 'Folder added', 4500);
+};
 
 /* --- scanning -------------------------------------------------------------- */
 function setScanning(on) {
@@ -30,6 +58,7 @@ async function startScan() {
   SC.capacity = opt && opt.dataset.size ? +opt.dataset.size : null;
   const r = await api('/api/space/scan', { root });
   if (r.error) { $('#spcError').textContent = r.error; $('#spcError').classList.remove('hidden'); return; }
+  SC.network = !!((SC.targets || []).find(t => t.root === root) || {}).network;
   SC.root = r.root; SC.path = ''; SC.node = null; SC.map = null; SC.sel.clear(); SC.known.clear(); SC.types = null; SC.largest = null; SC.since = 0;
   $('#spcResult').classList.add('hidden');
   setScanning(true);
@@ -177,7 +206,8 @@ function renderList() {
 }
 function paintSelButtons() {
   const n = SC.sel.size;
-  $('#spcTrash').disabled = !n; $('#spcDelete').disabled = !n; $('#spcReveal').disabled = n !== 1;
+  $('#spcTrash').disabled = !n || SC.network; $('#spcDelete').disabled = !n;
+  $('#spcTrash').title = SC.network ? 'A network share has no Recycle Bin / Trash; use Delete permanently' : ''; $('#spcReveal').disabled = n !== 1;
   $('#spcTrash').textContent = n ? `Move ${n} to ${S.status?.platform === 'win32' ? 'Recycle Bin' : 'Trash'}` : `Move to ${S.status?.platform === 'win32' ? 'Recycle Bin' : 'Trash'}`;
 }
 $('#spcList').addEventListener('change', e => {

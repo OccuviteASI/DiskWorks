@@ -29,6 +29,66 @@ CRITICAL = [
 ]
 
 
+NET_FS = {"cifs", "smb3", "smbfs", "nfs", "nfs4", "afpfs", "webdav", "davfs", "fuse.sshfs", "fuse.rclone", "9p", "ncpfs"}
+
+
+def network_mounts() -> list[dict]:
+    """Network shares that are attached now: mapped drive letters on Windows, mounted shares elsewhere."""
+    out = []
+    try:
+        if IS_WIN:
+            import ctypes
+            k32, mpr = ctypes.windll.kernel32, ctypes.windll.mpr
+            mask = k32.GetLogicalDrives()
+            for i in range(26):
+                if not mask & (1 << i):
+                    continue
+                letter = chr(65 + i)
+                if k32.GetDriveTypeW(f"{letter}:\\") != 4:        # DRIVE_REMOTE
+                    continue
+                buf = ctypes.create_unicode_buffer(1024)
+                n = ctypes.c_ulong(1024)
+                remote = buf.value if mpr.WNetGetConnectionW(f"{letter}:", buf, ctypes.byref(n)) == 0 else ""
+                out.append({"root": f"{letter}:\\", "remote": remote})
+        elif IS_MAC:
+            r = subprocess.run(["/sbin/mount"], capture_output=True, text=True, timeout=10)
+            for line in r.stdout.splitlines():
+                # //user@server/share on /Volumes/share (smbfs, nodev, ...)
+                if " on " in line and "(" in line:
+                    src, rest = line.split(" on ", 1)
+                    mp, opts = rest.rsplit(" (", 1)
+                    if opts.split(",")[0].strip() in NET_FS:
+                        out.append({"root": mp, "remote": src})
+        else:
+            with open("/proc/self/mounts", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) >= 3 and p[2] in NET_FS:
+                        out.append({"root": p[1].replace("\\040", " "), "remote": p[0].replace("\\040", " ")})
+    except Exception:
+        pass
+    return out
+
+
+def is_network(path: str) -> bool:
+    """True when the path is on a network share (no Recycle Bin there: deleting is for good)."""
+    p = os.path.abspath(path)
+    if IS_WIN:
+        if p.startswith("\\\\") and not p.startswith("\\\\?\\") and not p.startswith("\\\\.\\"):
+            return True
+        try:
+            import ctypes
+            return ctypes.windll.kernel32.GetDriveTypeW(os.path.splitdrive(p)[0] + "\\") == 4
+        except Exception:
+            return False
+    best = ""
+    for m in network_mounts():
+        r = m["root"].rstrip("/") or "/"
+        if (p == r or p.startswith(r + "/")) and len(r) > len(best):
+            best = r
+    return bool(best)
+
+
 class Node:
     __slots__ = ("name", "size", "files", "dirs", "children", "top", "other", "otherCount", "skipped", "parent")
 
@@ -96,6 +156,17 @@ class SpaceScan:
         if path == "/api/space/scan":
             h._json(self.scan(str(body.get("root") or "")))
             return True
+        if path == "/api/space/location":
+            h._json(self.location(str(body.get("path") or ""), bool(body.get("forget"))))
+            return True
+        if path == "/api/space/pickdir":
+            if not (self.app.windowed and self.app.windows):
+                h._json({"path": None, "manual": True})
+                return True
+            import webview
+            res = self.app.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+            h._json({"path": (res[0] if res else None) if isinstance(res, (list, tuple)) else res})
+            return True
         if path == "/api/space/stop":
             self.stop_flag.set()
             h._json({"ok": True})
@@ -126,7 +197,53 @@ class SpaceScan:
         home = os.path.expanduser("~")
         if os.path.isdir(home):
             out.append({"id": "home", "root": home, "title": "Your home folder", "disk": "", "fs": None, "size": None, "used": None, "free": None, "system": False})
+        # network shares that are attached, and the folders / shares typed in before
+        have = {os.path.normcase(t["root"].rstrip("\\/")) for t in out}
+        for m in network_mounts():
+            if os.path.normcase(m["root"].rstrip("\\/")) in have:
+                continue
+            size = used = free = None
+            try:
+                u = shutil.disk_usage(m["root"])
+                size, used, free = u.total, u.used, u.free
+            except OSError:
+                pass
+            out.append({"id": "net:" + m["root"], "root": m["root"], "title": m.get("remote") or "", "disk": "network share", "fs": None,
+                        "size": size, "used": used, "free": free, "system": False, "network": True})
+            have.add(os.path.normcase(m["root"].rstrip("\\/")))
+        for p in self.app.settings.get("spaceCustom") or []:
+            if os.path.normcase(str(p).rstrip("\\/")) not in have:
+                out.append({"id": "custom:" + p, "root": p, "title": "", "disk": "network share" if is_network(p) else "folder", "fs": None,
+                            "size": None, "used": None, "free": None, "system": False, "network": is_network(p), "custom": True})
         return out
+
+    def location(self, path: str, forget: bool = False) -> dict:
+        """Check a typed folder or share (\\\\server\\share\\folder, Z:\\, /mnt/nas) and remember it for the list."""
+        path = os.path.expanduser(path.strip().strip('"'))
+        if not path:
+            raise RuntimeError("Type a folder or a network share, for example \\\\server\\share.")
+        if IS_WIN:
+            path = path.replace("/", "\\")
+        custom = [p for p in (self.app.settings.get("spaceCustom") or []) if os.path.normcase(p) != os.path.normcase(path)]
+        if forget:
+            self.app.settings["spaceCustom"] = custom
+            self.app.save_settings()
+            return {"ok": True}
+        try:
+            ok = os.path.isdir(path)
+            if ok:
+                os.listdir(path)
+        except PermissionError:
+            raise RuntimeError(f"{path} refused access." + (" Open it once in File Explorer to sign in to the share, then try again." if IS_WIN and path.startswith("\\\\") else ""))
+        except OSError as e:
+            raise RuntimeError(f"{path} could not be opened: {e.strerror or e}")
+        if not ok:
+            raise RuntimeError(f"{path} was not found." + (" Check the server and share names; open it once in File Explorer if it needs a sign-in." if IS_WIN and path.startswith("\\\\")
+                                                             else " Is the share mounted?"))
+        path = os.path.abspath(path)
+        self.app.settings["spaceCustom"] = (custom + [path])[-8:]
+        self.app.save_settings()
+        return {"ok": True, "root": path, "network": is_network(path)}
 
     # -- scanning ----------------------------------------------------------------
     def scan(self, root: str) -> dict:
@@ -142,7 +259,8 @@ class SpaceScan:
             self.tree = Node("", None)
             self.types = {}
             self.largest = []
-        self.state = {"running": True, "root": root, "dirs": 0, "files": 0, "bytes": 0, "skipped": 0, "current": root,
+        self.network = is_network(root)
+        self.state = {"running": True, "network": self.network, "root": root, "dirs": 0, "files": 0, "bytes": 0, "skipped": 0, "current": root,
                       "done": False, "error": None, "started": time.time(), "finished": None}
         self.thread = threading.Thread(target=self._scan, args=(root,), daemon=True, name="spacescan")
         self.thread.start()
@@ -316,6 +434,8 @@ class SpaceScan:
             raise RuntimeError("Nothing scanned yet.")
         if not rels:
             raise RuntimeError("Nothing selected.")
+        if mode != "permanent" and getattr(self, "network", False):
+            raise RuntimeError("A network share has no Recycle Bin / Trash. Use Delete permanently if you are sure.")
         paths = [self._abs(r) for r in rels]
         for p in paths:
             for c in CRITICAL:

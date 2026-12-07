@@ -30,7 +30,8 @@ async function dpPoll() {
   }
   if (st.done && r.root === DP.root) {
     $('#dpStatus').textContent = st.error ? st.error : `${r.total.toLocaleString()} group${r.total === 1 ? '' : 's'} among ${(st.files || 0).toLocaleString()} files; ${fmtBytes(st.wasted || 0)} could be freed${r.total > r.groups.length ? ` (largest ${r.groups.length} shown)` : ''}`;
-    DP.groups = r.groups; dpRender();
+    DP.groups = r.groups; DP.network = !!r.network; dpRender();
+    $('#dpDelete').textContent = DP.network ? 'Delete ticked permanently' : 'Move ticked to the Recycle Bin';
   }
 }
 
@@ -58,9 +59,12 @@ $('#dpList').addEventListener('change', e => {
 });
 $('#dpAuto').onclick = () => { DP.sel.clear(); for (const g of DP.groups) g.files.slice(1).forEach(f => DP.sel.add(f.path)); dpRender(); };
 $('#dpDelete').onclick = async () => {
-  if (!confirm(`Move ${DP.sel.size} file(s) to the Recycle Bin / Trash? One copy of each stays where it is.`)) return;
-  const r = await api('/api/dupes/delete', { paths: [...DP.sel] });
+  if (DP.network) {
+    const ok = await confirmTyped('Delete these copies for good?', `<p>${DP.sel.size} file(s) on a network share. A network share has no Recycle Bin: they are <b>deleted permanently</b>. One copy of each stays where it is.</p>`, 'delete', 'Delete permanently');
+    if (!ok) return;
+  } else if (!confirm(`Move ${DP.sel.size} file(s) to the Recycle Bin / Trash? One copy of each stays where it is.`)) return;
+  const r = await api('/api/dupes/delete', { paths: [...DP.sel], permanent: !!DP.network });
   if (r.error) { toast(r.error, 6000); return; }
-  toast(`${r.deleted.length} file(s) moved to the Recycle Bin, ${fmtBytes(r.freed)} freed` + (r.errors.length ? `; ${r.errors.length} could not be moved` : ''), 6000);
+  toast(`${r.deleted.length} file(s) ${DP.network ? 'deleted' : 'moved to the Recycle Bin'}, ${fmtBytes(r.freed)} freed` + (r.errors.length ? `; ${r.errors.length} could not be moved` : ''), 6000);
   DP.sel.clear(); dpPoll();
 };
