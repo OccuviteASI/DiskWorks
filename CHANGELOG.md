@@ -8,7 +8,7 @@ pill in the app shows the section below that matches the running version.
 
 - **Space tab: network shares and any folder.** Mapped network drives (and mounted shares on Linux
   and macOS) are in the list by themselves; **Other folder or share…** takes a typed or pasted
-  path such as `\\\\server\\share\\folder`, or a folder you browse to, and remembers the last
+  path such as `\\server\share\folder`, or a folder you browse to, and remembers the last
   eight. Both **Scan** and **Find duplicates** work on them.
 - A network share has no Recycle Bin, so there *Move to Recycle Bin* is switched off (only *Delete
   permanently*), and duplicates are deleted for good after you type "delete" to confirm.
