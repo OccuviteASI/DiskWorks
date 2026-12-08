@@ -74,7 +74,7 @@ function bkRenderJobs() {
     const s = j.state || {};
     const running = st.running && st.job === j.id;
     let status;
-    if (running) status = `<span class="bk-mini" data-job="${esc(j.id)}"><span class="bk-mini-bar"><span></span></span><span class="bk-mini-pct">…</span><button type="button" class="bk-mini-btn" data-act="details">${BK.details.has(j.id) ? 'Hide details' : 'Details'}</button></span>`;
+    if (running) status = `<span class="bk-mini" data-job="${esc(j.id)}"><span class="bk-mini-bar"><span></span></span><span class="bk-mini-pct">…</span><span class="bk-mini-size"></span><span class="bk-mini-rate"></span><button type="button" class="bk-mini-btn" data-act="details">${BK.details.has(j.id) ? 'Hide details' : 'Details'}</button></span>`;
     else if (j.queued) status = '<span class="pill">Waiting to start</span>';
     else if (!j.enabled) status = '<span class="pill pill-muted">Paused</span>';
     // the drive being away is the current state; an older error is not (it shows again once the drive is back)
@@ -93,6 +93,9 @@ function bkRenderJobs() {
       const saved = files && s.storeBytes < files ? Math.round(100 * (1 - s.storeBytes / files)) : 0;
       lines.push(`Uses ${fmtDec(s.storeBytes)}${files ? ` for ${fmtDec(files)} of files` : ''}${saved >= 1 ? ` (${saved}% smaller, ${s.versions > 1 ? 'all ' + s.versions + ' versions' : 'compressed'})` : ''}${j.maxBytes ? ' · limit ' + fmtDec(j.maxBytes) : ''}`);
     }
+    const lr = s.lastResult || {};
+    if (lr.method) lines.push(`Method: ${{ vss: 'VSS snapshot', lvm: 'LVM snapshot', mixed: 'snapshot where possible', plain: 'plain copy' }[lr.method] || lr.method}${lr.method !== 'vss' && lr.method !== 'lvm' && lr.methodWhy ? ' (' + esc(lr.methodWhy) + ')' : ''}`);
+    if (lr.changedCount) lines.push(`${lr.changedCount} file${lr.changedCount === 1 ? '' : 's'} changed while copied`);
     const open = BK.details.has(j.id);
     return `<div class="bk-job${running ? ' on' : ''}" data-id="${esc(j.id)}">
       <div class="bk-job-top">
@@ -293,6 +296,11 @@ function bkRenderState(st) {
     mini.querySelector('.bk-mini-bar span').style.width = pct.toFixed(1) + '%';
     mini.querySelector('.bk-mini-pct').textContent = (st.bytesTotal || st.filesTotal) ? `${Math.floor(pct)}%` : (st.phase || '…');
     mini.title = st.phase || '';
+    const el = Math.max(1, Date.now() / 1000 - (st.started || Date.now() / 1000));
+    const rate = Math.max(0, (st.bytes || 0) - (st.bytesBase || 0)) / el;
+    const eta = rate > 0 && st.bytesTotal > st.bytes ? (st.bytesTotal - st.bytes) / rate : null;
+    mini.querySelector('.bk-mini-size').textContent = st.bytesTotal ? `${fmtDec(st.bytes)} of ${fmtDec(st.bytesTotal)}` : (st.phase || '');
+    mini.querySelector('.bk-mini-rate').textContent = [rate > 0 && st.bytes ? fmtDec(rate) + '/s' : '', eta ? fmtDuration(eta) + ' left' : ''].filter(Boolean).join(' · ');
   }
   if (slot) {
     slot.innerHTML = BK.details.has(st.job) ? bkProgHtml(st, true) : '';
@@ -506,7 +514,7 @@ function bkEdit(j) {
   $('#bkEdPw2').placeholder = j && j.hasPassword ? '(unchanged)' : '';
   $('#bkEdVerify').checked = e.verify !== false;
   $('#bkEdNotify').checked = e.notify !== false;
-  $('#bkEdVss').checked = !!e.vss; bkVssSync();
+  $('#bkEdSnap').checked = !!e.snapshot; bkSnapSync(); bkMethod();
   $('#bkEdExcl').value = (e.excludes || []).join('\n');
   $('#bkEdErr').classList.add('hidden');
   bkEdSync();
@@ -601,6 +609,7 @@ function bkRenderSources() {
     `<option value="${esc(d.id)}|">${esc(d.name)} · ${esc(d.model || '')} · ${fmtDec(d.size)} (whole drive)</option>` +
     (d.partitions || []).map(p => `<option value="${esc(d.id)}|${p.number}">&nbsp;&nbsp;${esc(d.name)} partition ${p.number}${p.letter ? ' (' + esc(p.letter) + ':)' : ''}${p.label ? ' ' + esc(p.label) : ''} · ${esc(p.fs || '')} · ${fmtDec(p.size)}</option>`).join('')).join('');
   bkEdSync();
+  bkMethod();
 }
 
 function bkAddPath(path, label) {
@@ -635,7 +644,7 @@ $('#bkEdSave').onclick = async () => {
   const x = bkEdForm();
   e.schedule = { ...x.schedule, onConnect: x.schedule.onConnect && d.dest.kind === 'folder' };
   e.retention = x.retention; e.thinWhenFull = x.thinWhenFull; e.maxBytes = x.maxBytes; e.compression = x.compression;
-  e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked; e.vss = $('#bkEdVss').checked;
+  e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked; e.snapshot = $('#bkEdSnap').checked;
   e.excludes = $('#bkEdExcl').value.split('\n').map(x => x.trim()).filter(Boolean);
   const err = m => { $('#bkEdErr').textContent = m; $('#bkEdErr').classList.remove('hidden'); };
   const pw = $('#bkEdPw').value;
@@ -653,32 +662,52 @@ $('#bkEdSave').onclick = async () => {
   await bkLoad();
 };
 
-/* --- files in use (Windows shadow copy): one approval installs a small elevated task ---------------------- */
-function bkVssSync() {
-  const v = (BK.ov && BK.ov.vss) || {};
-  $('#bkEdVssRow').classList.toggle('hidden', !v.supported);
-  $('#bkEdVssHint').innerHTML = v.installed
-    ? 'Each backup reads a frozen copy of the drive, so open files (an Outlook mailbox, a database) are included. Local NTFS drives only. Approved on this computer. <a href="#" id="bkVssRemove">Remove the approval</a>'
-    : 'Each backup reads a frozen copy of the drive, so open files (an Outlook mailbox, a database) are included. Local NTFS drives only. Windows asks for administrator approval once; after that, scheduled backups use it without asking.';
+/* --- snapshots (Windows VSS, Linux LVM): one approval installs a small elevated tool ------------------------ */
+function bkSnapSync() {
+  const v = (BK.ov && BK.ov.snap) || {};
+  $('#bkEdSnapRow').classList.toggle('hidden', !v.supported);
+  const what = v.kind === 'vss' ? 'a Windows shadow copy (VSS) of the drive' : 'an LVM snapshot of the volume';
+  const where = v.kind === 'vss' ? 'Local NTFS drives.' : 'Folders on LVM volumes with free space in their volume group; anything else is copied plainly.';
+  $('#bkEdSnapLabel').textContent = v.kind === 'vss' ? 'Use a snapshot (VSS), so files that are in use are included' : 'Use a snapshot (LVM), so files are copied as they were at one moment';
+  $('#bkEdSnapHint').innerHTML = `Each backup reads ${what}: nothing is skipped because it is open, nothing is copied half-written. ${where} ` + (v.installed
+    ? 'Approved on this computer. <a href="#" id="bkSnapRemove">Remove the approval</a>'
+    : 'Administrator approval is asked once; after that, scheduled backups use it without asking.');
 }
-$('#bkEdVss').addEventListener('change', async e => {
+/* which method each folder of this backup would get, and why, before it runs */
+async function bkMethod() {
+  const box = $('#bkEdMethod'); if (!box) return;
+  const v = (BK.ov && BK.ov.snap) || {};
+  const paths = ((BK.edit && BK.edit.sources) || []).filter(s => s.type !== 'image' && s.path).map(s => s.path);
+  if (!v.supported || !paths.length) { box.innerHTML = ''; return; }
+  if (!$('#bkEdSnap').checked) { box.innerHTML = 'Method: <b>Plain copy</b> (open files may be skipped; files that change while copied are reported)'; return; }
+  const my = BK.methodSeq = (BK.methodSeq || 0) + 1;
+  const r = await api('/api/backup/snap/method', { paths });
+  if (my !== BK.methodSeq || r.error) return;
+  const seen = new Set(); const rows = [];
+  for (const m of r.methods) { if (seen.has(m.volume)) continue; seen.add(m.volume);
+    rows.push(`${esc(m.volume)}: <b>${esc(m.name)}</b>${m.why ? ' — ' + esc(m.why) : ''}`); }
+  box.innerHTML = 'Method: ' + rows.join('<br>');
+}
+$('#bkEdSnap').addEventListener('change', async e => {
   const box = e.target;
-  if (!box.checked || (BK.ov.vss || {}).installed) return;
-  box.disabled = true; toast('Approve the Windows prompt (once)…', 8000);
-  const r = await api('/api/backup/vss/install', {});
-  box.disabled = false;
-  if (r.error) { box.checked = false; toast(r.error, 9000); return; }
-  BK.ov.vss = { supported: true, installed: true }; bkVssSync();
-  toast('Approved. Backups with this option now include files that are in use.', 6000);
+  if (box.checked && !(BK.ov.snap || {}).installed) {
+    box.disabled = true; toast('Approve the administrator prompt (once)…', 8000);
+    const r = await api('/api/backup/snap/install', {});
+    box.disabled = false;
+    if (r.error) { box.checked = false; toast(r.error, 9000); bkMethod(); return; }
+    BK.ov.snap = { ...BK.ov.snap, installed: true }; bkSnapSync();
+    toast('Approved. Backups with this option now use a snapshot.', 6000);
+  }
+  bkMethod();
 });
-$('#bkEdVssHint').addEventListener('click', async e => {
-  if (e.target.id !== 'bkVssRemove') return;
+$('#bkEdSnapHint').addEventListener('click', async e => {
+  if (e.target.id !== 'bkSnapRemove') return;
   e.preventDefault();
-  if ($('#bkEdVss').checked) { toast('Untick the option first (and in any other backup that uses it).', 6000); return; }
-  if (!confirm('Remove the approval?\n\nThe elevated shadow-copy task is deleted from this computer. Backups then skip files that are in use, as before.')) return;
-  const r = await api('/api/backup/vss/remove', {});
+  if ($('#bkEdSnap').checked) { toast('Untick the option first (and in any other backup that uses it).', 6000); return; }
+  if (!confirm('Remove the approval?\n\nThe snapshot tool is deleted from this computer. Backups are plain copies again.')) return;
+  const r = await api('/api/backup/snap/remove', {});
   if (r.error) { toast(r.error, 8000); return; }
-  BK.ov.vss = { supported: true, installed: false }; bkVssSync(); toast('Removed');
+  BK.ov.snap = { ...BK.ov.snap, installed: false }; bkSnapSync(); toast('Removed');
 });
 
 /* --- skip list: pick files or a folder instead of typing them ------------------------------------------------ */

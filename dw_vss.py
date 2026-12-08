@@ -10,8 +10,8 @@ So, after ONE approval, a small agent is installed that Windows runs elevated on
   %ProgramData%\\DiskWorks\\vss\\<nonce>.json  the agent's answer (only administrators can write there)
   HKLM\\SOFTWARE\\DiskWorks\\Vss              the shadow copies the agent made (only those can it delete)
 
-The agent can do exactly three things: create a shadow copy of a drive letter, delete one it made
-itself, and say that it works. Nothing in a request is ever executed. It is deliberately not the
+The agent can create a shadow copy of a drive letter, delete or check one it made itself (or delete
+all of those), and say that it works. Nothing in a request is ever executed. It is deliberately not the
 DiskWorks program: the per-user install folder is writable without administrator rights, and
 whatever a task runs elevated must not be.
 
@@ -39,7 +39,8 @@ _installed: tuple[float, bool] | None = None
 
 AGENT = r'''# DiskWorks shadow-copy agent. Installed by DiskWorks (Backup > Include files that are in use).
 # Runs elevated from the scheduled task "DiskWorks VSS". It creates a shadow copy of a drive,
-# deletes one it created itself, or answers a ping; nothing else, and nothing from a request is run.
+# deletes or checks one it created itself (or all of those), or answers a ping; nothing else, and
+# nothing from a request is run.
 $ErrorActionPreference = 'Stop'
 $req = '__REQUEST__'
 $out = Join-Path $env:ProgramData 'DiskWorks\vss'
@@ -90,6 +91,19 @@ try {
     Get-CimInstance Win32_ShadowCopy | Where-Object { $_.ID -eq $id } | Remove-CimInstance
     Remove-ItemProperty -Path $key -Name $id
     Answer $nonce @{ ok = $true }
+  } elseif ($op -eq 'check') {
+    $id = [string]$r.id
+    if (@(Mine) -notcontains $id) { throw 'Not a shadow copy DiskWorks made.' }
+    $s = Get-CimInstance Win32_ShadowCopy | Where-Object { $_.ID -eq $id }
+    Answer $nonce @{ ok = $true; exists = [bool]$s }
+  } elseif ($op -eq 'sweep') {
+    $n = 0
+    foreach ($id in (Mine)) {
+      Get-CimInstance Win32_ShadowCopy | Where-Object { $_.ID -eq $id } | Remove-CimInstance -ErrorAction SilentlyContinue
+      Remove-ItemProperty -Path $key -Name $id -ErrorAction SilentlyContinue
+      $n++
+    }
+    Answer $nonce @{ ok = $true; removed = $n }
   } else { throw 'Unknown request.' }
 } catch {
   if ($nonce -match '^[0-9a-f]{32}$') { try { Answer $nonce @{ ok = $false; error = [string]$_.Exception.Message } } catch {} }
@@ -295,6 +309,15 @@ def create(state_dir: str, volume: str) -> dict:
 
 def delete(state_dir: str, shadow_id: str) -> None:
     request(state_dir, "delete", id=shadow_id)
+
+
+def exists(state_dir: str, shadow_id: str) -> bool:
+    return bool(request(state_dir, "check", id=shadow_id).get("exists"))
+
+
+def sweep(state_dir: str) -> int:
+    """Delete every shadow copy the agent still holds (at start-up: none can be in use)."""
+    return int(request(state_dir, "sweep").get("removed") or 0)
 
 
 def volume_why_not(root: str) -> str | None:

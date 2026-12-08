@@ -89,6 +89,36 @@ try:
     names = sorted(e[1] for e in snap["entries"] if e[2] == "f")
     check(names == ["keep/a.txt", "secret.bin"], f"a backup leaves out the picked file and folder, and nothing else ({names})")
 
+    # -- plain copy: a file that never holds still is stored, reported, and read again next time -----------------
+    busy = os.path.join(src, "keep", "growing.log")
+    stop = threading.Event()
+
+    def grow():
+        while not stop.is_set():
+            with open(busy, "ab") as f:
+                f.write(b"line\n" * 50)
+            time.sleep(0.02)
+    th = threading.Thread(target=grow, daemon=True)
+    th.start()
+    time.sleep(0.2)
+    svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+    wait(svc)
+    stop.set(); th.join()
+    st = svc.job(jid)["state"]
+    res = st["lastResult"]
+    log = [e["msg"] for e in st.get("log") or []]
+    check(res.get("changedCount") == 1 and res["changed"][0].endswith("growing.log") and any("kept changing while being copied" in m for m in log),
+          f"plain copy: a file that changes while it is copied is reported ({res.get('changedCount')})")
+    check(res.get("method") == "plain", "the run's method is recorded: plain copy")
+    v = svc.versions("job:" + jid, True)["versions"][0]
+    e = next(x for x in svc._snapshot("job:" + jid, v["id"])["entries"] if x[1] == "keep/growing.log")
+    check(e[4] == 0 and e[3] > 0 and len(e[6]) >= 1, "it is stored as it was read, and marked so the next backup reads it again")
+    time.sleep(1.1)
+    svc.enqueue({"kind": "backup", "job": jid, "why": "now"})
+    wait(svc)
+    res = svc.job(jid)["state"]["lastResult"]
+    check(not res.get("changedCount") and res["read"] >= os.path.getsize(busy), f"next backup, the file is quiet: read again in full, nothing reported ({res['read']} bytes read)")
+
     # -- the agent: text only (any system) ------------------------------------------------------------------
     script = dw_vss.agent_script(r"C:\Users\O'Neil\AppData\Local\DiskWorks")
     check("$req = 'C:\\Users\\O''Neil\\AppData\\Local\\DiskWorks" + os.sep + "vss-request.json'" in script and "__REQUEST__" not in script, "the agent's request path is baked in, quotes escaped")
@@ -103,12 +133,7 @@ try:
     check(fp == r"\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy7\Users\me\mail.pst" and dw_vss.live_path([None, sh], fp) == r"C:\Users\me\mail.pst"
           and dw_vss.frozen_path(sh, "C:\\") == sh["device"] + "\\" and dw_vss.live_path([sh], r"D:\x") == r"D:\x", "frozen paths and back")
     if not IS_WIN:
-        check(dw_vss.installed() is False and svc.overview()["vss"] == {"supported": False, "installed": False}, "not Windows: the option is not offered")
-        try:
-            svc.vss_install()
-            check(False, "not Windows: refused")
-        except RuntimeError:
-            check(True, "not Windows: installing is refused with a reason")
+        check(dw_vss.installed() is False, "not Windows: no shadow-copy agent")
 
     # -- the real thing (Windows, administrator) ---------------------------------------------------------------
     import ctypes
@@ -158,19 +183,34 @@ try:
                 check(False, "the live file cannot be read")
             except OSError:
                 check(True, "the live file cannot be read")
+            # plain copy waits a moment for a file that is only briefly locked
+            bsrc = os.path.join(tmp, "brief"); bdst = os.path.join(tmp, "bdest")
+            os.makedirs(bsrc); os.makedirs(bdst)
+            with open(os.path.join(bsrc, "brief.dat"), "wb") as f:
+                f.write(b"b" * 4000)
+            h2 = k.CreateFileW(ctypes.c_wchar_p(os.path.join(bsrc, "brief.dat")), 0xC0000000, 0, None, 3, 0, None)
+            threading.Timer(0.8, lambda: k.CloseHandle(ctypes.c_void_p(h2))).start()
+            bj = svc.save({"job": {"name": "Brief", "sources": [{"type": "path", "path": bsrc}], "dest": {"kind": "folder", "path": bdst}, "schedule": {"freq": "manual"}}})["job"]["id"]
+            svc.enqueue({"kind": "backup", "job": bj, "why": "now"}); wait(svc)
+            res = svc.job(bj)["state"]["lastResult"]
+            check(res["files"] == 1 and not res.get("skippedCount"), f"plain copy: a file locked for a moment is retried and backed up ({res['files']} file, {res.get('skippedCount')} skipped)")
             j = {"name": "In use", "sources": [{"type": "path", "path": lsrc}], "dest": {"kind": "folder", "path": ldst}, "schedule": {"freq": "manual"}}
             jid = svc.save({"job": j})["job"]["id"]
             svc.enqueue({"kind": "backup", "job": jid, "why": "now"}); wait(svc)
             res = svc.job(jid)["state"]["lastResult"]
             check(res["files"] == 1 and res.get("skippedCount") == 1, f"without the option the open file is skipped ({res['files']} file, {res.get('skippedCount')} skipped)")
             saved = svc.job(jid)
-            svc.save({"job": {**j, "id": jid, "vss": True}})
-            check(svc.job(jid).get("vss") is True, "the option is saved with the backup")
+            svc.save({"job": {**j, "id": jid, "snapshot": True}})
+            check(svc.job(jid).get("snapshot") is True, "the option is saved with the backup")
+            m = svc.snap_method([lsrc])["methods"][0]
+            check(m["method"] == "vss" and m["name"] == "VSS snapshot", f"before it starts, the method is shown: {m['name']}")
+            m = svc.snap_method([r"\\server\share\x"])["methods"][0]
+            check(m["method"] == "plain" and "network" in m["why"], f"a network path: {m['name']}, because {m['why']}")
             svc.enqueue({"kind": "backup", "job": jid, "why": "now"}); ev = wait(svc)
             st = svc.job(jid)["state"]
             res = st["lastResult"]
             log = [e["msg"] for e in st.get("log") or []]
-            check(any("is frozen for this backup" in m for m in log), f"the drive was frozen ({[m for m in log if 'rozen' in m]})")
+            check(any("Method for C:: VSS snapshot" in m for m in log) and res.get("method") == "vss", f"the run used a VSS snapshot ({[m for m in log if 'Method' in m]})")
             check(res["files"] == 2 and not res.get("skippedCount"), f"with the option the open file is backed up ({res['files']} files, {res.get('skippedCount')} skipped)")
             out = os.path.join(tmp, "out")
             v = svc.versions("job:" + jid, True)["versions"][0]
@@ -189,6 +229,44 @@ try:
                 left = 0
             check(left == 0, f"the shadow copy is deleted when the backup ends ({left} left)")
             k.CloseHandle(ctypes.c_void_p(hnd))
+
+            def shadows():
+                try:
+                    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\DiskWorks\Vss") as key:
+                        return winreg.QueryInfoKey(key)[1]
+                except OSError:
+                    return 0
+            # skipped mid-backup: the shadow copy must not stay
+            import dw_snap
+            real_create = dw_snap.create
+            seen = {}
+
+            def create_then_cancel(sd_, p_):
+                s_ = real_create(sd_, p_)
+                seen["during"] = shadows()
+                svc.cancel()
+                return s_
+            dw_snap.create = create_then_cancel
+            with open(os.path.join(lsrc, "more.bin"), "wb") as f:
+                f.write(os.urandom(2 * 2**20))
+            svc.enqueue({"kind": "backup", "job": jid, "why": "now"}); wait(svc)
+            dw_snap.create = real_create
+            check(seen.get("during") == 1 and shadows() == 0 and len(svc.versions("job:" + jid, True)["versions"]) == 2,
+                  f"skipped mid-backup: the shadow copy existed ({seen.get('during')}) and is gone afterwards ({shadows()} left); no version was saved")
+            # Windows drops the shadow copy during the backup: nothing is saved
+            def create_then_lose(sd_, p_):
+                s_ = real_create(sd_, p_)
+                dw_vss.request(sd_, "sweep")
+                return s_
+            dw_snap.create = create_then_lose
+            svc.enqueue({"kind": "backup", "job": jid, "why": "now"}); wait(svc)
+            dw_snap.create = real_create
+            st = svc.job(jid)["state"]
+            check("did not last" in (st.get("lastError") or "") and len(svc.versions("job:" + jid, True)["versions"]) == 2,
+                  f"a snapshot that disappears during the backup: the run fails and saves nothing ({(st.get('lastError') or '')[:70]})")
+            # left behind by a crash: removed at the next start
+            dw_vss.create(sd, "C:\\")
+            check(shadows() == 1 and dw_snap.sweep(sd) == 1 and shadows() == 0, "a snapshot left behind (a crash) is removed at the next start")
         finally:
             dw_vss.uninstall()
             dw_vss.forget_cache()

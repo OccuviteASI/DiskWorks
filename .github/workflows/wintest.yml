@@ -1,6 +1,6 @@
-# Runs chosen checks on a Windows runner without building or releasing anything:
+# Runs the snapshot checks on real Windows and Linux machines without building or releasing anything:
 # push to a branch named ci/... . The output comes back as an annotation on the run.
-name: Windows test
+name: Platform tests
 
 on:
   push:
@@ -22,11 +22,32 @@ jobs:
           python-version: "3.14"
       - name: Python packages
         run: python -m pip install --quiet -r requirements.txt
-      - name: Shadow copies and the skip list
+      - name: Snapshots (VSS), plain-copy fallback and the skip list
         run: |
           set +e
           python tools/vss_unit.py > out.log 2>&1
           code=$?
           cat out.log
           tail -n 60 out.log | python -c "import sys; print('::notice title=vss_unit (exit $code)::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
+          exit $code
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lvm2
+          python -m pip install --quiet -r requirements.txt
+      - name: Snapshots (LVM) on a throw-away volume group
+        run: |
+          set +e
+          python tools/lvm_test.py > out.log 2>&1
+          code=$?
+          cat out.log
+          tail -n 60 out.log | python -c "import sys; print('::notice title=lvm_test (exit $code)::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
           exit $code
