@@ -779,6 +779,7 @@ class Backup:
             import dw_lvm
             import getpass
             self._elevated().request("lvm_install", {"user": getpass.getuser()}, timeout=120)
+            dw_lvm.forget_cache()
             if not dw_lvm.request("ping", timeout=30).get("root"):
                 raise RuntimeError("The snapshot tool was installed but does not run as root.")
         else:
@@ -795,6 +796,9 @@ class Backup:
         if IS_WIN:
             import dw_vss
             dw_vss.forget_cache()
+        else:
+            import dw_lvm
+            dw_lvm.forget_cache()
         self.app.info("Backup: the snapshot tool was removed")
         return {"ok": True, **self.snap_state()}
 

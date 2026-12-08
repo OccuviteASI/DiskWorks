@@ -236,8 +236,29 @@ def helper_verbs(helper) -> dict:
 
 
 # -- unprivileged (the app) -------------------------------------------------------------------------
+_installed: tuple[float, bool] | None = None
+
+
 def installed(fresh: bool = False) -> bool:
-    return IS_LINUX and os.path.isfile(TOOL) and os.path.isfile(SUDOERS)
+    """The tool exists and sudo lets this user run it without a password (cached for a minute).
+    /etc/sudoers.d cannot be read by ordinary users, so sudo itself is asked."""
+    global _installed
+    import time
+    if not IS_LINUX or not os.path.isfile(TOOL):
+        return False
+    if _installed and not fresh and time.time() - _installed[0] < 60:
+        return _installed[1]
+    try:
+        ok = _run(["sudo", "-n", "-l", TOOL], 20)[0] == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    _installed = (time.time(), ok)
+    return ok
+
+
+def forget_cache() -> None:
+    global _installed
+    _installed = None
 
 
 def request(op: str, arg: str = "", timeout: float = 320) -> dict:

@@ -90,8 +90,10 @@ try:
     subprocess.run(["sync"])
 
     sudo(f"{sys.executable} -c \"import sys; sys.path.insert(0, '{here}'); import dw_lvm; dw_lvm.install('{user}')\"")
-    check(dw_lvm.installed() and oct(os.stat(dw_lvm.TOOL).st_mode & 0o777) == "0o755" and os.stat(dw_lvm.TOOL).st_uid == 0
-          and oct(os.stat(dw_lvm.SUDOERS).st_mode & 0o777) == "0o440", "installed: a root-owned tool and a sudo rule for this user only")
+    modes = sudo(f"stat -c '%a %U' {dw_lvm.TOOL} {dw_lvm.SUDOERS}").split("\n")
+    rule = sudo(f"cat {dw_lvm.SUDOERS}")
+    check(dw_lvm.installed(fresh=True) and modes == ["755 root", "440 root"] and f"{user} ALL=(root) NOPASSWD: {dw_lvm.TOOL}" in rule,
+          f"installed: a root-owned tool and a sudo rule for this user and this tool only ({modes})")
     check(dw_lvm.request("ping").get("root") is True, "the tool runs as root through sudo, without a password")
     for op, arg in (("delete", "data"), ("delete", "../x"), ("status", "dwsnapZZZZZZZZ"), ("create", "relative/path"), ("format", "")):
         try:
@@ -206,7 +208,8 @@ try:
     check(not st.get("lastError") and st["lastResult"].get("method") == "plain", f"and the backup still runs, as a plain copy ({st.get('lastError')})")
 finally:
     sudo(f"{sys.executable} -c \"import sys; sys.path.insert(0, '{here}'); import dw_lvm; dw_lvm.uninstall()\"", ok=False)
-    check(not os.path.exists(dw_lvm.TOOL) and not os.path.exists(dw_lvm.SUDOERS), "removed: no tool and no sudo rule are left")
+    check(not os.path.exists(dw_lvm.TOOL) and "No such file" in subprocess.run(f"sudo ls {dw_lvm.SUDOERS}", shell=True, capture_output=True, text=True).stderr,
+          "removed: no tool and no sudo rule are left")
     sudo(f"umount {MNT}", ok=False); sudo(f"vgremove -f {VG}", ok=False)
     if loop:
         sudo(f"losetup -d {loop}", ok=False)

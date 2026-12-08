@@ -95,8 +95,11 @@ try:
 
     def grow():
         while not stop.is_set():
-            with open(busy, "ab") as f:
-                f.write(b"line\n" * 50)
+            try:
+                with open(busy, "ab") as f:
+                    f.write(b"line\n" * 50)
+            except OSError:
+                pass                      # Windows: the reader had it for an instant
             time.sleep(0.02)
     th = threading.Thread(target=grow, daemon=True)
     th.start()

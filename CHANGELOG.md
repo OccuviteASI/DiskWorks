@@ -4,6 +4,34 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.5 - 2026-12-08
+
+- **Snapshot backups: open files are included, nothing is copied half-written.** A new option in a
+  backup's Advanced settings, **Use a snapshot**:
+  - *Windows*: a shadow copy (VSS) of the drive. Files another program holds open, such as an
+    Outlook mailbox or a database, are backed up instead of skipped. Local NTFS drives.
+  - *Linux*: an LVM snapshot of the volume (Ubuntu Server's default layout), when its volume group
+    has free space.
+  - Anything else (a plain ext4 partition, FAT, exFAT, a network share, a Mac) is copied plainly.
+  The editor shows which method each folder gets, and why, before the backup runs.
+- **Administrator approval is asked once**, when you first tick the option. After that, scheduled
+  backups use snapshots without asking. *Remove the approval* takes the small snapshot tool off
+  the computer again.
+- Snapshots are removed when the backup ends, also when it fails or is skipped, and any left by a
+  crash are removed the next time DiskWorks starts. If a snapshot runs out of room during a backup,
+  that run stops and saves nothing rather than saving something incomplete.
+- **Plain copies got more careful too**: a locked file is tried again a few times, and a file that
+  changes while it is being copied is read again; one that never holds still is reported at the
+  end of the run and read again next time.
+- **Skip list: Skip files… and Skip a folder…** buttons pick what to leave out instead of typing
+  it. Each is added as its full path and means exactly that file or folder.
+- A running backup's progress bar now uses the width of its card, and shows the amount done, the
+  speed and the time left when the window is wide enough.
+- Fixed: pressing Skip while a large file was being read could record that file as complete, so
+  the continued backup kept a cut-off copy of it.
+- A shadow copy is the drive as it would be after a power cut: programs are not asked to save
+  first. That is what Outlook or a database recovers from, but it is not the same as closing them.
+
 ## 0.9.4 - 2026-12-08
 
 - **Restore a drive image straight onto a drive.** In a backup's Restore window, tick a drive
