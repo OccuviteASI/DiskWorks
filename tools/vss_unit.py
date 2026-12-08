@@ -100,7 +100,9 @@ try:
                     f.write(b"line\n" * 50)
             except OSError:
                 pass                      # Windows: the reader had it for an instant
-            time.sleep(0.02)
+            time.sleep(0.005)
+    with open(busy, "wb") as f:           # large enough that reading it takes longer than the pause between changes
+        f.write(os.urandom(64 * 2**20))
     th = threading.Thread(target=grow, daemon=True)
     th.start()
     time.sleep(0.2)
