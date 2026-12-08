@@ -1,0 +1,32 @@
+# Runs chosen checks on a Windows runner without building or releasing anything:
+# push to a branch named ci/... . The output comes back as an annotation on the run.
+name: Windows test
+
+on:
+  push:
+    branches: ["ci/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - name: Python packages
+        run: python -m pip install --quiet -r requirements.txt
+      - name: Shadow copies and the skip list
+        run: |
+          set +e
+          python tools/vss_unit.py > out.log 2>&1
+          code=$?
+          cat out.log
+          tail -n 60 out.log | python -c "import sys; print('::notice title=vss_unit (exit $code)::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
+          exit $code

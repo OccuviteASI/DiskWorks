@@ -289,6 +289,8 @@ class Backup:
             "/api/backup/restore": lambda: self.enqueue({"kind": "restore", "handle": str(b.get("handle")), "sid": str(b.get("sid")),
                                                          "items": b.get("items") or [], "target": str(b.get("target") or "original"),
                                                          "conflict": str(b.get("conflict") or "rename")}),
+            "/api/backup/vss/install": lambda: self.vss_install(),
+            "/api/backup/vss/remove": lambda: self.vss_remove(),
             "/api/backup/restoredisk": lambda: self.restore_disk(b, h.server.server_address[1]),
             "/api/backup/pin": lambda: self.pin(str(b.get("handle")), str(b.get("sid")), bool(b.get("on"))),
             "/api/backup/destroy": lambda: self.destroy(str(b.get("id"))),
@@ -346,6 +348,7 @@ class Backup:
             jobs = [self.public(j) for j in self.jobs]
         return {"jobs": jobs, "state": self.state, "volumes": sources, "places": places, "disks": disks,
                 "autostart": auto, "helper": bool(self.app.helper_ready()), "excludes": br.DEFAULT_EXCLUDES,
+                "vss": {"supported": IS_WIN, "installed": self._vss_installed()},
                 "opened": [{"handle": k, "label": v["label"]} for k, v in self.opened.items() if k.startswith("open:")],
                 "removed": [{"id": r["id"], "name": r["name"], "destText": bd.describe(r.get("dest") or {}), "removedAt": r.get("removedAt"),
                              "versions": (r.get("state") or {}).get("versions"), "sources": [s.get("label") or s.get("path") for s in r.get("sources", [])]}
@@ -407,6 +410,7 @@ class Backup:
                 "encrypt": bool(j.get("encrypt")) if not old else bool(old.get("encrypt")),
                 "verify": bool(j.get("verify", True)),
                 "notify": bool(j.get("notify", True)),
+                "vss": bool(j.get("vss")) and IS_WIN,
                 "thinWhenFull": bool(j.get("thinWhenFull", True)),
                 "maxBytes": max(0, int(j.get("maxBytes") or 0)),
                 "compression": j.get("compression") if j.get("compression") in COMPRESSION else "standard",
@@ -740,6 +744,54 @@ class Backup:
         items.sort(key=lambda x: (x["type"] != "d", x["name"].lower()))
         return {"items": items, "source": {k: snap["sources"][src].get(k) for k in ("type", "path", "label", "size", "part", "model")}}
 
+    # -- files in use: the one-time approval (0.9.5, dw_vss.py) ------------------------------------------
+    def _vss_installed(self) -> bool:
+        if not IS_WIN:
+            return False
+        try:
+            import dw_vss
+            return dw_vss.installed()
+        except Exception:
+            return False
+
+    def _elevated(self, wait: float = 120):
+        """The helper, started (one Windows prompt) when it is not running yet."""
+        app = self.app
+        if not app.helper_ready():
+            app.start_helper()
+            t0 = time.time()
+            while time.time() - t0 < wait and not app.helper_ready():
+                if app.helper is not None and app.helper.state == "failed":
+                    break
+                time.sleep(0.3)
+        if not app.helper_ready():
+            raise RuntimeError("Administrator approval is needed once for this; it was not given.")
+        return app.helper
+
+    def vss_install(self) -> dict:
+        if not IS_WIN:
+            raise RuntimeError("Including files in use is a Windows feature; Linux and macOS do not lock files that are open.")
+        import dw_vss
+        user = f"{os.environ.get('USERDOMAIN') or ''}\\{os.environ.get('USERNAME') or ''}".strip("\\")
+        self._elevated().request("vss_install", {"stateDir": self.app.sd, "user": user}, timeout=180)
+        dw_vss.forget_cache()
+        r = dw_vss.request(self.app.sd, "ping", timeout=60)       # it must really run elevated, started by us
+        if not r.get("admin"):
+            raise RuntimeError("The shadow-copy task runs, but without administrator rights: this account is not an administrator itself.")
+        self.app.info("Backup: files in use can now be included (shadow-copy task installed)")
+        return {"ok": True, "installed": True}
+
+    def vss_remove(self) -> dict:
+        import dw_vss
+        with self.lock:
+            using = [j["name"] for j in self.jobs if j.get("vss")]
+        if using:
+            raise RuntimeError("Still used by: " + ", ".join(using[:4]) + ". Untick the option in those backups first.")
+        self._elevated().request("vss_remove", {}, timeout=180)
+        dw_vss.forget_cache()
+        self.app.info("Backup: the shadow-copy task was removed")
+        return {"ok": True, "installed": False}
+
     # -- a stored drive image straight onto a drive (0.9.4) --------------------------------------------
     def restore_disk(self, b: dict, port: int) -> dict:
         """Write a backed-up drive image onto a drive (or a partition image into a partition) without
@@ -987,6 +1039,8 @@ class Backup:
                 except Exception:
                     pass
                 raise
+            finally:
+                runner.release()
             if self._cancelled():
                 raise _Cancelled()
             self._progress(phase="Thinning old versions")
@@ -1276,6 +1330,7 @@ class Runner:
     def __init__(self, svc: Backup, job: dict, repo):
         self.svc, self.job, self.repo = svc, job, repo
         self.exclude = br.Excluder(job.get("excludes") or [])
+        self.shadows: dict[str, dict | None] = {}    # "C:\\" -> the drive's shadow copy for this run (None: not possible)
         self.skipped: list[str] = []
         self.skipped_count = 0
         self.stats = {"files": 0, "images": 0, "dirs": 0, "bytes": 0, "read": 0, "uploaded": 0, "newChunks": 0, "reused": 0}
@@ -1300,7 +1355,48 @@ class Runner:
             except RuntimeError:
                 pass
 
+    # -- files in use: read a frozen copy of the drive (Windows shadow copy, dw_vss.py) ---------------
+    def _frozen(self, p: str) -> str:
+        """Where to read p from: its drive's shadow copy when the backup asks for one and it can be made."""
+        if not (IS_WIN and self.job.get("vss")) or not re.match(r"^[A-Za-z]:\\", p):
+            return p
+        import dw_vss
+        root = p[0].upper() + ":\\"
+        if root not in self.shadows:
+            self.shadows[root] = None
+            try:
+                if not dw_vss.installed():
+                    raise RuntimeError("it has not been approved on this computer yet (edit the backup and tick the option again)")
+                why = dw_vss.volume_why_not(root)
+                if why:
+                    raise RuntimeError(why)
+                self.svc._progress(phase=f"Freezing drive {root[:2]}")
+                self.shadows[root] = dw_vss.create(self.svc.app.sd, root)
+                self.svc._ev("info", f"Drive {root[:2]} is frozen for this backup: files that are in use are included")
+            except Exception as e:
+                self.svc._ev("warn", f"Drive {root[:2]} could not be frozen ({e}). Backing up the live files; files in use are skipped.")
+        s = self.shadows[root]
+        return dw_vss.frozen_path(s, p) if s else p
+
+    def _live(self, path: str) -> str:
+        if not self.shadows:
+            return path
+        import dw_vss
+        return dw_vss.live_path(self.shadows.values(), path)
+
+    def release(self) -> None:
+        """Delete this run's shadow copies (always, however the run ended)."""
+        import dw_vss
+        for root, s in list(self.shadows.items()):
+            if s:
+                try:
+                    dw_vss.delete(self.svc.app.sd, s["id"])
+                except Exception as e:
+                    self.svc.app.info(f"Backup: the shadow copy of {root[:2]} could not be removed now ({e}); Windows removes it within three days")
+        self.shadows = {}
+
     def skip(self, path: str, why: str) -> None:
+        path = self._live(path)
         self.skipped_count += 1
         if len(self.skipped) < 200:
             self.skipped.append(f"{path}: {why}")
@@ -1322,12 +1418,13 @@ class Runner:
                 base = p if os.path.isdir(p) else os.path.dirname(p)
                 sources.append({"type": "path", "path": p, "base": base, "label": s.get("label") or _label_of(p), "dir": os.path.isdir(p)})
                 si = len(sources) - 1
+                fp = self._frozen(p)
                 if os.path.isdir(p):
-                    self._scan(si, p, "", plan)
+                    self._scan(si, fp, "", plan, p)
                 else:
                     try:
-                        stt = os.stat(p)
-                        plan.append((si, os.path.basename(p), "f", p, stt))
+                        stt = os.stat(fp)
+                        plan.append((si, os.path.basename(p), "f", fp, stt))
                     except OSError as e:
                         self.skip(p, _oserr(e))
             elif s["type"] == "image":
@@ -1417,7 +1514,7 @@ class Runner:
         snap = {"v": 1, "ts": t0, "time": br.now_iso(), "job": self.job["name"], "jobId": self.job["id"], "host": socket.gethostname(),
                 "kind": "backup", "sources": sources, "entries": entries,
                 # the job's settings (never passwords), so Open a backup -> Add as a backup gets them back
-                "settings": {k: self.job.get(k) for k in ("excludes", "schedule", "retention", "compression", "verify", "notify", "thinWhenFull", "maxBytes")},
+                "settings": {k: self.job.get(k) for k in ("excludes", "schedule", "retention", "compression", "verify", "notify", "thinWhenFull", "maxBytes", "vss")},
                 "stats": {**self.stats, "skipped": self.skipped_count, "seconds": round(time.time() - t0, 1)}, "skipped": self.skipped}
         sid = self.repo.write_snapshot(snap)
         self.repo.save_known()
@@ -1478,7 +1575,9 @@ class Runner:
             pass
         self.last_cp = time.time()
 
-    def _scan(self, si: int, top: str, rel: str, plan: list) -> None:
+    def _scan(self, si: int, top: str, rel: str, plan: list, live_top: str | None = None) -> None:
+        """top is where the folder is read (a frozen copy, perhaps); live_top is where it really is."""
+        live_top = (live_top or top).rstrip("\\/")
         stack = [(top, rel)]
         while stack:
             if self.svc._cancelled():
@@ -1493,7 +1592,7 @@ class Runner:
             subdirs = []
             for e in it:
                 er = f"{r}/{e.name}" if r else e.name
-                if self.exclude(er, e.name):
+                if self.exclude(er, e.name, f"{live_top}/{er}"):
                     continue
                 try:
                     if e.is_symlink():
@@ -1505,7 +1604,7 @@ class Runner:
                     if IS_WIN and _is_junction(e):
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        if self.skip_dir and _norm(e.path) == self.skip_dir:
+                        if self.skip_dir and _norm(self._live(e.path)) == self.skip_dir:
                             continue
                         st = e.stat(follow_symlinks=False)
                         plan.append((si, er, "d", e.path, st))
@@ -1515,7 +1614,7 @@ class Runner:
                 except OSError as ex:
                     self.skip(e.path, _oserr(ex))
             stack.extend(reversed(subdirs))
-            self.svc._progress(current=d, filesTotal=len(plan))
+            self.svc._progress(current=self._live(d), filesTotal=len(plan))
 
     def _submit(self, cid: str, data: bytes) -> None:
         self.slots.acquire()

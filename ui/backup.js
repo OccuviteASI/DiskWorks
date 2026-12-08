@@ -506,6 +506,7 @@ function bkEdit(j) {
   $('#bkEdPw2').placeholder = j && j.hasPassword ? '(unchanged)' : '';
   $('#bkEdVerify').checked = e.verify !== false;
   $('#bkEdNotify').checked = e.notify !== false;
+  $('#bkEdVss').checked = !!e.vss; bkVssSync();
   $('#bkEdExcl').value = (e.excludes || []).join('\n');
   $('#bkEdErr').classList.add('hidden');
   bkEdSync();
@@ -634,7 +635,7 @@ $('#bkEdSave').onclick = async () => {
   const x = bkEdForm();
   e.schedule = { ...x.schedule, onConnect: x.schedule.onConnect && d.dest.kind === 'folder' };
   e.retention = x.retention; e.thinWhenFull = x.thinWhenFull; e.maxBytes = x.maxBytes; e.compression = x.compression;
-  e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked;
+  e.encrypt = $('#bkEdEncrypt').checked; e.verify = $('#bkEdVerify').checked; e.notify = $('#bkEdNotify').checked; e.vss = $('#bkEdVss').checked;
   e.excludes = $('#bkEdExcl').value.split('\n').map(x => x.trim()).filter(Boolean);
   const err = m => { $('#bkEdErr').textContent = m; $('#bkEdErr').classList.remove('hidden'); };
   const pw = $('#bkEdPw').value;
@@ -651,6 +652,63 @@ $('#bkEdSave').onclick = async () => {
   toast(e.id ? 'Backup saved' : (e.schedule.freq === 'manual' ? 'Backup created' : 'Backup created. The first backup starts in 3 minutes (or click Back up now).'), 6000);
   await bkLoad();
 };
+
+/* --- files in use (Windows shadow copy): one approval installs a small elevated task ---------------------- */
+function bkVssSync() {
+  const v = (BK.ov && BK.ov.vss) || {};
+  $('#bkEdVssRow').classList.toggle('hidden', !v.supported);
+  $('#bkEdVssHint').innerHTML = v.installed
+    ? 'Each backup reads a frozen copy of the drive, so open files (an Outlook mailbox, a database) are included. Local NTFS drives only. Approved on this computer. <a href="#" id="bkVssRemove">Remove the approval</a>'
+    : 'Each backup reads a frozen copy of the drive, so open files (an Outlook mailbox, a database) are included. Local NTFS drives only. Windows asks for administrator approval once; after that, scheduled backups use it without asking.';
+}
+$('#bkEdVss').addEventListener('change', async e => {
+  const box = e.target;
+  if (!box.checked || (BK.ov.vss || {}).installed) return;
+  box.disabled = true; toast('Approve the Windows prompt (once)…', 8000);
+  const r = await api('/api/backup/vss/install', {});
+  box.disabled = false;
+  if (r.error) { box.checked = false; toast(r.error, 9000); return; }
+  BK.ov.vss = { supported: true, installed: true }; bkVssSync();
+  toast('Approved. Backups with this option now include files that are in use.', 6000);
+});
+$('#bkEdVssHint').addEventListener('click', async e => {
+  if (e.target.id !== 'bkVssRemove') return;
+  e.preventDefault();
+  if ($('#bkEdVss').checked) { toast('Untick the option first (and in any other backup that uses it).', 6000); return; }
+  if (!confirm('Remove the approval?\n\nThe elevated shadow-copy task is deleted from this computer. Backups then skip files that are in use, as before.')) return;
+  const r = await api('/api/backup/vss/remove', {});
+  if (r.error) { toast(r.error, 8000); return; }
+  BK.ov.vss = { supported: true, installed: false }; bkVssSync(); toast('Removed');
+});
+
+/* --- skip list: pick files or a folder instead of typing them ------------------------------------------------ */
+async function bkExclPick(what) {
+  const r = await api('/api/backup/pick', { what });
+  if (r.error) { toast(r.error, 6000); return; }
+  if (r.browser) { toast('Type the full path of what to skip in the box, one per line.', 6000); return; }
+  const picked = r.paths || (r.path ? [r.path] : []);
+  if (!picked.length) return;
+  const norm = p => String(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const tops = ((BK.edit && BK.edit.sources) || []).filter(s => s.type !== 'image' && s.path).map(s => norm(s.path));
+  const lines = $('#bkEdExcl').value.split('\n').map(x => x.trim()).filter(Boolean);
+  const have = new Set(lines.map(norm));
+  let added = 0, outside = 0, whole = 0;
+  for (const p of picked) {
+    const n = norm(p);
+    if (tops.includes(n)) { whole++; continue; }
+    if (!tops.some(t => n.startsWith(t + '/') || t === '')) { outside++; continue; }
+    if (have.has(n)) continue;
+    lines.push(p); have.add(n); added++;
+  }
+  $('#bkEdExcl').value = lines.join('\n');
+  const msg = [];
+  if (added) msg.push(`${added} added to the skip list`);
+  if (outside) msg.push(`${outside} not added: ${outside === 1 ? 'it is' : 'they are'} not inside anything this backup covers`);
+  if (whole) msg.push('to leave out everything in a folder you back up, remove that folder from the backup instead');
+  toast(msg.join('; ') || 'Already on the list', outside || whole ? 8000 : 3500);
+}
+$('#bkEdExclFiles').onclick = () => bkExclPick('file');
+$('#bkEdExclFolder').onclick = () => bkExclPick('folder');
 
 /* --- restore -------------------------------------------------------------------------------------------- */
 async function bkOpenRestore(handle, label) {

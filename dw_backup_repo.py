@@ -469,17 +469,35 @@ def retention_plan(snaps: list[dict], policy: dict, now: float | None = None) ->
 # -- exclusions ------------------------------------------------------------------------------------------
 class Excluder:
     """Patterns without '/' match a file or folder name anywhere; with '/' they match the path from the
-    source's top (e.g. 'Videos/*.mkv').  Case-insensitive on Windows and macOS."""
+    source's top (e.g. 'Videos/*.mkv').  A full path (C:\\Users\\me\\big.iso, \\\\nas\\share\\x, /home/me/x;
+    0.9.5, what the Browse buttons add) is that one file or folder, literally, unless it has * or ?.
+    Case-insensitive on Windows and macOS."""
 
     def __init__(self, patterns: list[str]):
+        import re
         self.fold = IS_WIN or sys.platform == "darwin"
-        pats = [p.strip().replace("\\", "/").strip("/") for p in patterns if p and p.strip() and not p.strip().startswith("#")]
+        raw = [p.strip().replace("\\", "/") for p in patterns if p and p.strip() and not p.strip().startswith("#")]
+        full = [p for p in raw if re.match(r"^[A-Za-z]:/", p) or p.startswith("//") or (not IS_WIN and p.startswith("/"))]
+        # a drive-letter or \\\\server path is only ever a full path; '/x/y' on Linux and macOS was always also read from a source's top
+        pats = [p.strip("/") for p in raw if not (re.match(r"^[A-Za-z]:/", p) or p.startswith("//"))]
+        full = [p.rstrip("/") or "/" for p in full]
         if self.fold:
             pats = [p.lower() for p in pats]
+            full = [p.lower() for p in full]
+        pats = [p for p in pats if p]
         self.names = [p for p in pats if "/" not in p]
         self.paths = [p for p in pats if "/" in p]
+        self.full_exact = {p for p in full if "*" not in p and "?" not in p}
+        self.full_glob = [p for p in full if "*" in p or "?" in p]
 
-    def __call__(self, rel: str, name: str) -> bool:
+    def __call__(self, rel: str, name: str, full: str | None = None) -> bool:
         if self.fold:
             rel, name = rel.lower(), name.lower()
-        return any(fnmatch.fnmatchcase(name, p) for p in self.names) or any(fnmatch.fnmatchcase(rel, p) for p in self.paths)
+        if any(fnmatch.fnmatchcase(name, p) for p in self.names) or any(fnmatch.fnmatchcase(rel, p) for p in self.paths):
+            return True
+        if full and (self.full_exact or self.full_glob):
+            f = full.replace("\\", "/").rstrip("/")
+            if self.fold:
+                f = f.lower()
+            return f in self.full_exact or any(fnmatch.fnmatchcase(f, p) for p in self.full_glob)
+        return False
