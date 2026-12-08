@@ -45,9 +45,17 @@ function partTitle(p) {
   if (!bits.length) bits.push(p.typeName || 'Partition');
   return bits.join(' ');
 }
+/* Encryption in words: "BitLocker on", "LUKS, locked", "Not encrypted" … ('' when not known). */
+function encWord(p) {
+  const e = p.encryption; if (!e) return '';
+  if (e.state === 'off') return 'Not encrypted';
+  const w = { on: 'on', locked: 'locked', unlocked: 'unlocked', encrypting: 'encrypting', decrypting: 'decrypting', suspended: 'protection suspended' }[e.state] || e.state;
+  return `${e.kind} ${w}${e.percent != null && e.percent < 100 && e.state !== 'on' ? ' (' + Math.round(e.percent) + ' %)' : ''}`;
+}
 function partStatus(p) {
   const f = p.flags || {}; const s = [];
   if (p.health) s.push(p.health);
+  if (p.encryption && p.encryption.state !== 'off') s.push('🔒 ' + encWord(p));
   if (f.boot) s.push('Boot'); if (f.system) s.push('System'); if (f.esp) s.push('EFI');
   if (p.pagefile) s.push('Page file'); if (f.active) s.push('Active'); if (f.hidden) s.push('Hidden');
   if (p.swapActive) s.push('Swap on'); if (p.mountpoints?.length && !isWin()) s.push('Mounted');
@@ -350,7 +358,7 @@ function renderDetail() {
     ['Partition GUID', p.guid ? `<span class="soft">${esc(p.guid)}</span>` : undefined, 'mono'],
     ['Filesystem UUID', p.uuid ? `<span class="soft">${esc(p.uuid)}</span>` : undefined, 'mono'],
     ['Cluster size', p.clusterSize ? fmtBytes(p.clusterSize, true) : undefined],
-    ['BitLocker', p.bitlocker ? esc(`${p.bitlocker.protection === 'On' ? 'On' : 'Off'} · ${p.bitlocker.lock || ''} · ${p.bitlocker.conversion || ''}`) : undefined],
+    ['Encryption', p.encryption ? esc(encWord(p)) + (p.bitlocker && p.bitlocker.conversion ? ` <span class="soft">(${esc(p.bitlocker.conversion)})</span>` : '') : undefined],
     ['Detected as', p.fsDetail ? esc(p.fsDetail) : undefined],
     ['Flags', esc(Object.entries(f).filter(([, v]) => v).map(([k]) => k).join(', ') || 'none')],
     ['Status', esc(partStatus(p) || '—')], ['Device', p.device ? `<code>${esc(p.device)}</code>` : undefined, 'mono'],

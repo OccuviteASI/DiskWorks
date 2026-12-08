@@ -709,6 +709,8 @@ async function bkBrowse(src, path) {
   if (r.error) { $('#bkRsBrowse').innerHTML = `<div class="error">${esc(r.error)}</div>`; return; }
   if (src >= 0 && !r.items) return bkBrowse(-1, '');
   BK.src = src; BK.path = path; BK.browse = r;
+  BK.srcInfo = BK.srcInfo || {};
+  if (src < 0) { BK.srcInfo = {}; r.sources.forEach(s => { BK.srcInfo[s.index] = s; }); } else BK.srcInfo[src] = r.source;
   const crumbs = ['<a href="#" data-go="-1|">All</a>'];
   if (src >= 0) {
     crumbs.push(`<a href="#" data-go="${src}|">${esc(r.source.label || r.source.path)}</a>`);
@@ -753,7 +755,60 @@ function bkSelSync() {
   $('#bkRsGo').textContent = n ? `Restore ${n} item${n === 1 ? '' : 's'}` : 'Restore';
   const tf = $('#bkRsTarget').value === 'folder';
   $('#bkRsFolderBox').classList.toggle('hidden', !tf);
+  $('#bkRsDisk').classList.toggle('hidden', !bkSelImage());
 }
+/* The one selected item, when it is a drive image (the image's source row or its .img inside). */
+function bkSelImage() {
+  if (BK.sel.size !== 1) return null;
+  const v = [...BK.sel.values()][0];
+  const s = (BK.srcInfo || {})[v.src];
+  return s && s.type === 'image' ? { src: v.src, ...s } : null;
+}
+
+/* --- a drive image straight onto a drive (no .img file in between) ------------------------------------------ */
+$('#bkRsDisk').onclick = async () => {
+  const img = bkSelImage(); if (!img) return;
+  const r = await api('/api/image/targets');
+  if (r.error) { toast(r.error, 6000); return; }
+  BK.rd = { img, pick: null, targets: r.targets };
+  const isPart = !!img.part;
+  $('#bkRdWhat').textContent = isPart
+    ? `“${img.label}” is the image of one partition (${fmtBytes(img.size)}). Choose the partition to put it into; that partition is erased, the rest of its drive is not touched.`
+    : `“${img.label}” is the image of a whole drive (${fmtBytes(img.size)}). Choose the drive to put it onto; everything on that drive is erased.`;
+  const rows = [];
+  for (const t of r.targets) {
+    if (isPart) {
+      for (const p of t.partitions) rows.push({ key: `${t.id}|${p.id}`, t, p, size: p.size, dis: t.system ? 'on the drive that runs this computer' : p.size < img.size ? 'too small' : '',
+        title: `${t.name} partition ${p.number}${p.letter ? ' (' + p.letter + ':)' : ''} · ${p.title || ''}`, sub: `${fmtBytes(p.size)} · ${fsName(p.fs) || 'no file system'} · on ${t.model || 'disk'}` });
+    } else {
+      rows.push({ key: `${t.id}|`, t, size: t.size, dis: t.system ? 'runs this computer' : t.size < img.size ? 'too small' : '',
+        title: `${t.name} · ${t.model || 'disk'}`, sub: `${fmtBytes(t.size)} · ${t.bus || ''}${t.removable ? ' · removable' : ' · internal disk: check twice'}${t.letters?.length ? ' · ' + t.letters.join(' ') : ''}` });
+    }
+  }
+  BK.rd.rows = rows;
+  $('#bkRdList').innerHTML = rows.length ? `<div class="targets">${rows.map(x => `<label class="target ${x.dis ? 'dis' : ''}">
+      <input type="radio" name="bkRdT" value="${esc(x.key)}" ${x.dis ? 'disabled' : ''}>
+      <span class="tmain"><b>${esc(x.title)}</b><span class="hint">${esc(x.sub)}${x.dis ? ' · ' + esc(x.dis) : ''}</span></span></label>`).join('')}</div>`
+    : `<p class="hint">${isPart ? 'No partitions found. Create one at least as large as the image on the Disks tab first.' : 'No drives found.'}</p>`;
+  $('#bkRdErr').classList.add('hidden'); $('#bkRdGo').disabled = true;
+  openDlg('#dlgBkDisk');
+};
+$('#bkRdList').addEventListener('change', e => { if (e.target.name === 'bkRdT') { BK.rd.pick = e.target.value; $('#bkRdGo').disabled = false; } });
+$('#bkRdGo').onclick = async () => {
+  const x = BK.rd.rows.find(q => q.key === BK.rd.pick); if (!x) return;
+  if (S.status?.helper?.state !== 'ready') { toast('Unlock first: writing to a drive needs administrator rights.', 4000); $('#helperPill').click(); return; }
+  const img = BK.rd.img, ver = BK.versions.find(v => v.id === BK.sid);
+  const word = x.p ? `partition ${x.p.number}` : (x.t.model || x.t.name);
+  closeDlg('#dlgBkDisk');
+  const ok = await confirmTyped(x.p ? `Erase ${x.title} and restore the image into it?` : `Erase ${x.t.name} and restore the image onto it?`,
+    `<p><b>${esc(x.title)}</b> · ${fmtBytes(x.size)}</p><p>Everything ${x.p ? 'in that partition' : 'on that drive'} will be replaced by <b>${esc(img.label)}</b> (${fmtBytes(img.size)}) from the backup of ${esc(ver ? dateTime(ver.ts) : 'the chosen version')}. It is read back and verified afterwards.</p>`,
+    word, 'Restore now');
+  if (!ok) return;
+  const r = await api('/api/backup/restoredisk', { handle: BK.handle, sid: BK.sid, src: img.src, disk: x.t.id, part: x.p ? x.p.id : undefined, confirm: true });
+  if (r.error) { $('#bkRsErr').textContent = r.error; $('#bkRsErr').classList.remove('hidden'); return; }
+  closeDlg('#dlgRestore');
+  window.followImageJob(x.t.id);
+};
 $('#bkRsTarget').onchange = bkSelSync;
 $('#bkRsBrowseOut').onclick = async () => { const r = await api('/api/backup/pick', { what: 'folder' }); if (r.path) $('#bkRsFolder').value = r.path; else if (r.browser) toast('Type the folder path', 4000); };
 $('#bkRsAll').onclick = () => {

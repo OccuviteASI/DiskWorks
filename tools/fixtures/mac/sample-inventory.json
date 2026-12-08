@@ -1,8 +1,8 @@
 {
- "ts": 1790108111.080979,
+ "ts": 1796760540.4206018,
  "platform": "darwin",
  "hash": "c1bf404147632277",
- "elevated": false,
+ "elevated": true,
  "disks": [
   {
    "id": "disk:disk0",

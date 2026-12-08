@@ -205,6 +205,8 @@ def mac_inventory(info_fn=None, list_fn=None, root_fn=None) -> dict:
                 "health": "", "device": f"/dev/{pid}", "rawDevice": f"/dev/r{pid}", "holders": [], "swapActive": False, "pagefile": False,
                 "isBootVolume": pid in boot_stores, "approx": True, "content": p.get("Content") or pinfo.get("Content") or "",
             }
+            if pinfo.get("FileVault") is not None or pinfo.get("Encryption") is not None:
+                part["fileVault"] = bool(pinfo.get("FileVault") or pinfo.get("Encryption"))
             if pinfo.get("VolumeSize") or pinfo.get("TotalSize"):
                 vs = int(pinfo.get("VolumeSize") or pinfo.get("TotalSize") or 0)
                 fr = int(pinfo.get("FreeSpace") or pinfo.get("VolumeFreeSpace") or 0) if pinfo.get("FreeSpace") is not None or pinfo.get("VolumeFreeSpace") is not None else None

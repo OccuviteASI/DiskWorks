@@ -4,6 +4,21 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.4 - 2026-12-08
+
+- **Restore a drive image straight onto a drive.** In a backup's Restore window, tick a drive
+  image and press **Restore onto a drive…**: the image goes from the backup directly onto the
+  drive you choose and is read back and verified. Before, it had to be saved as an .img file first
+  and then written from the Image tab, which took the time and the free space twice. The image of
+  a single partition goes into a partition you choose; the rest of that drive is not touched.
+  The drive that runs the computer is never offered.
+- **Fixed: a backup of a single partition's image said its drive was not connected** and never
+  ran. Images of whole drives were not affected.
+- **Encryption at a glance** (Disks tab): an encrypted partition shows a lock in its Status
+  ("BitLocker on", "BitLocker locked", "LUKS locked", FileVault on a Mac), and its details have an
+  *Encryption* line that also says "Not encrypted" when Windows reports that. On Windows this no
+  longer needs Unlock. Read-only: DiskWorks does not switch encryption on or off.
+
 ## 0.9.3 - 2026-12-07
 
 - **Space tab: network shares and any folder.** Mapped network drives (and mounted shares on Linux

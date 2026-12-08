@@ -280,6 +280,33 @@ class DiskStream:
         self.dev.close()
 
 
+class UrlStream:
+    """A drive image the app itself serves from a backup (0.9.4): the stored pieces, in order, over
+    the app's own loopback port. Only that address is accepted, and no proxy is ever used."""
+
+    PATTERN = r"^http://127\.0\.0\.1:\d{1,5}/api/backup/imagestream\?t=[0-9a-f]{48}$"
+
+    def __init__(self, url: str, size: int):
+        import re
+        import urllib.request
+        if not re.match(self.PATTERN, url):
+            raise RuntimeError("Not a DiskWorks backup stream.")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.r = opener.open(url, timeout=900)
+        self.size, self.pos = size, 0
+
+    def readinto(self, mv) -> int:
+        n = self.r.readinto(mv) or 0
+        self.pos += n
+        return n
+
+    def close(self) -> None:
+        try:
+            self.r.close()
+        except Exception:
+            pass
+
+
 def image_write(helper, rid: int, args: dict) -> dict:
     """Write a raw image / hybrid ISO (possibly compressed), or another disk (clone), to a whole disk, then verify."""
     path = str(args.get("path") or "")
@@ -295,17 +322,34 @@ def image_write(helper, rid: int, args: dict) -> dict:
                                "a clone needs a target at least as large.")
         path = f"{src['name']} ({src.get('model') or 'disk'})"
         stream, raw_size, comp = DiskStream(_open_disk_for_read(helper, src), int(src["size"])), int(src["size"]), None
+    elif args.get("stream"):
+        st = args["stream"]
+        path = str(st.get("name") or "drive image from a backup")
+        raw_size, comp = int(st["size"]), None
+        stream = UrlStream(str(st["url"]), raw_size)
     else:
         stream, raw_size, comp = open_source(path)
     sector = int(disk.get("logicalSector") or 512)
     disk_size = int(disk["size"])
+    base = 0                       # where on the disk the image starts (a partition, when one is the target)
+    target_name = disk["name"]
+    if args.get("stream") and args.get("part"):
+        part = next((p for p in disk.get("partitions", []) if p["id"] == args["part"]), None)
+        if not part:
+            stream.close()
+            raise RuntimeError("That partition is no longer present.")
+        base, disk_size = int(part["start"]), int(part["size"])
+        target_name = f"partition {part['number']} of {disk['name']}"
+        if base % sector:
+            stream.close()
+            raise RuntimeError("That partition does not start on a sector boundary.")
     if raw_size and comp != "gzip" and raw_size > disk_size:
         stream.close()
-        raise RuntimeError(f"The image ({raw_size:,} bytes) is larger than {disk['name']} ({disk_size:,} bytes).")
-    manifest = None if args.get("source") else manifest_for(path)
+        raise RuntimeError(f"The image ({raw_size:,} bytes) is larger than {target_name} ({disk_size:,} bytes).")
+    manifest = None if args.get("source") or args.get("stream") else manifest_for(path)
     if manifest and manifest.get("source", {}).get("logicalSector") not in (None, sector):
         helper.note(rid, "The backup came from a disk with a different sector size; it may not be usable on this one.")
-    helper.note(rid, f"Writing {os.path.basename(path)} to {disk['name']} ({disk.get('model')})")
+    helper.note(rid, f"Writing {os.path.basename(path)} to {target_name} ({disk.get('model')})")
     t0 = time.time()
     dev = _open_disk_for_write(helper, disk, log)
     buf = mmap.mmap(-1, BLOCK)
@@ -321,31 +365,33 @@ def image_write(helper, rid: int, args: dict) -> dict:
             if n == 0:
                 break
             if written + n > disk_size:
-                raise RuntimeError("The image is larger than the disk; stopped at the end of the disk.")
+                raise RuntimeError("The image is larger than the target; stopped at its end.")
             sha.update(mv[:n])
             block_hashes.append(hashlib.blake2b(mv[:n], digest_size=16).digest())
             padded = ((n + sector - 1) // sector) * sector
             if padded > n:
                 mv[n:padded] = bytes(padded - n)
-            dev.write_aligned(written, mv[:padded])
+            dev.write_aligned(base + written, mv[:padded])
             written += n
             pr.tick(written)
+        if args.get("stream") and written != raw_size:
+            raise RuntimeError(f"The backup stopped after {written:,} of {raw_size:,} bytes; the drive is incomplete.")
         dev.flush()
         pr.tick(written, force=True)
         elapsed = time.time() - t0
         log(f"write {path} -> {disk['path']}", 0, elapsed * 1000, f"{written:,} bytes", "Write image")
         result = {"written": written, "sha256": sha.hexdigest(), "elapsed": elapsed, "verified": None, "mismatches": []}
         if args.get("verify", True):
-            result.update(_verify_blocks(helper, rid, dev, block_hashes, written, sector))
+            result.update(_verify_blocks(helper, rid, dev, block_hashes, written, sector, base))
         try:
             dev.rescan()
         except Exception:
             pass
         return result
     except Exception:
-        if helper.cancel_event.is_set():
+        if helper.cancel_event.is_set() or (args.get("stream") and written):
             try:  # a half-written stick must not look bootable
-                dev.write_aligned(0, memoryview(mmap.mmap(-1, BLOCK)))
+                dev.write_aligned(base, memoryview(mmap.mmap(-1, BLOCK))[:min(BLOCK, disk_size // sector * sector)])
                 dev.flush()
             except Exception:
                 pass
@@ -374,7 +420,7 @@ def _readinto(stream, mv: memoryview) -> int:
     return total
 
 
-def _verify_blocks(helper, rid: int, dev, block_hashes: list[bytes], length: int, sector: int) -> dict:
+def _verify_blocks(helper, rid: int, dev, block_hashes: list[bytes], length: int, sector: int, base: int = 0) -> dict:
     pr = Progress(helper, rid, length, "verify")
     buf = mmap.mmap(-1, BLOCK)
     mv = memoryview(buf)
@@ -383,7 +429,7 @@ def _verify_blocks(helper, rid: int, dev, block_hashes: list[bytes], length: int
     for i, h in enumerate(block_hashes):
         helper.check_cancel()
         n = min(BLOCK, length - pos)
-        data = dev.read(pos, n)
+        data = dev.read(base + pos, n)
         if hashlib.blake2b(data, digest_size=16).digest() != h:
             mismatches.append(pos)
             if len(mismatches) > 50:
@@ -751,7 +797,8 @@ class ImageJobs:
             res = res[0] if res else None
         return {"path": res}
 
-    def start(self, verb: str, body: dict, title: str) -> dict:
+    def start(self, verb: str, body: dict, title: str, stream: dict | None = None, on_end=None) -> dict:
+        """stream / on_end are set by the app itself only (a backup's drive image), never from a request."""
         with self.jobs.lock:
             if self.jobs.running() or self.running():
                 raise RuntimeError("Another job is still running.")
@@ -764,7 +811,16 @@ class ImageJobs:
                 _guard_target(disk, False)
                 if not body.get("confirm"):
                     raise RuntimeError("Confirm the target drive first.")
-                if not body.get("path") and not body.get("source"):
+                if stream:
+                    room, where = int(disk["size"]), disk["name"]
+                    if body.get("part"):
+                        part = next((p for p in disk["partitions"] if p["id"] == body["part"]), None)
+                        if not part:
+                            raise RuntimeError("Pick a partition of that drive.")
+                        room, where = int(part["size"]), f"partition {part['number']} of {disk['name']}"
+                    if int(stream["size"]) > room:
+                        raise RuntimeError(f"{where} ({room:,} bytes) is smaller than the drive image ({int(stream['size']):,} bytes).")
+                elif not body.get("path") and not body.get("source"):
                     raise RuntimeError("Pick an image file first.")
                 if body.get("source"):
                     src = next((d for d in inv["disks"] if d["id"] == body.get("source")), None)
@@ -787,6 +843,13 @@ class ImageJobs:
             if verb == "image_read" and not body.get("dest"):
                 raise RuntimeError("Choose where to save the backup.")
             args = {k: body.get(k) for k in ("pattern", "path", "source", "disk", "part", "dest", "compress", "level", "verify", "version", "style", "label") if k in body}
+            if stream:
+                args["stream"] = stream
+                args.pop("path", None)
+                args.pop("source", None)
+            elif verb == "image_write":
+                args.pop("part", None)
+            self.on_end = on_end
             self.events.clear()
             self.state = {"running": True, "kind": verb, "phase": "start", "progress": None, "result": None, "error": None,
                           "started": time.time(), "finished": None, "title": title, "disk": disk["name"], "model": disk.get("model")}
@@ -815,10 +878,25 @@ class ImageJobs:
             self.events.push({"type": "done", "ok": True, "result": res})
             self.app.info(f"{self.state.get('title')} finished on {self.state.get('disk')}")
         except RuntimeError as e:
-            self.state["error"] = str(e)
-            self.events.push({"type": "done", "ok": False, "error": str(e)})
-            self.app.info(f"{self.state.get('title')} stopped: {e}")
+            why = str(e)
+            cb = getattr(self, "on_end", None)
+            if cb:
+                try:
+                    why = cb(why) or why
+                except Exception:
+                    pass
+                self.on_end = None
+            self.state["error"] = why
+            self.events.push({"type": "done", "ok": False, "error": why})
+            self.app.info(f"{self.state.get('title')} stopped: {why}")
         finally:
+            cb = getattr(self, "on_end", None)
+            if cb:
+                try:
+                    cb(None)
+                except Exception:
+                    pass
+                self.on_end = None
             self.state.update({"running": False, "finished": time.time()})
             self.app.inv_wanted.set()
 

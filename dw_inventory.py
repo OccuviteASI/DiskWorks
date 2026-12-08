@@ -137,6 +137,10 @@ def apply_protection(disk: dict) -> None:
             # The running OS volume: Windows lets you shrink/grow it online; nothing else.
             lock.append("Holds the running operating system")
             allow = ["resize", "label", "check"]
+        if not p.get("encryption") or (p.get("bitlocker") or {}).get("protection"):
+            enc = encryption_of(p)
+            if enc:
+                p["encryption"] = enc
         if p.get("fs") in ("bitlocker",):
             lock.append("BitLocker encrypted volume (decrypt it in Windows first)")
         if p.get("fs") in ("luks",):
@@ -182,7 +186,17 @@ $p = @(Get-CimInstance -Namespace $ns -ClassName MSFT_Partition | Select-Object 
 $v = @(Get-CimInstance -Namespace $ns -ClassName MSFT_Volume | Select-Object DriveLetter,Path,FileSystem,FileSystemType,FileSystemLabel,Size,SizeRemaining,DriveType,HealthStatus,UniqueId,AllocationUnitSize)
 $pd = @(Get-CimInstance -Namespace $ns -ClassName MSFT_PhysicalDisk | Select-Object DeviceId,FriendlyName,SerialNumber,MediaType,BusType,Size,SpindleSpeed,Model,FirmwareVersion,HealthStatus)
 $pf = @(Get-CimInstance -ClassName Win32_PageFileUsage | Select-Object Name)
-@{disks=$d;parts=$p;vols=$v;phys=$pd;pagefiles=$pf} | ConvertTo-Json -Depth 5 -Compress
+$bl = @{}
+try {
+  $sh = New-Object -ComObject Shell.Application
+  foreach ($x in $p) {
+    if ($x.DriveLetter -and [int]$x.DriveLetter -ne 0) {
+      $l = [string][char]$x.DriveLetter
+      try { $bl[$l] = [int]$sh.NameSpace($l + ':\').Self.ExtendedProperty('System.Volume.BitLockerProtection') } catch {}
+    }
+  }
+} catch {}
+@{disks=$d;parts=$p;vols=$v;phys=$pd;pagefiles=$pf;bitlocker=$bl} | ConvertTo-Json -Depth 5 -Compress
 '''
 
 PS_CLASSIC = r'''
@@ -222,6 +236,45 @@ def _letter(v) -> str | None:
 
 def _cim_bool(v) -> bool:
     return bool(v) if not isinstance(v, str) else v.lower() == "true"
+
+
+# System.Volume.BitLockerProtection, as the Windows shell reports it (no administrator rights needed)
+SHELL_BITLOCKER = {1: "on", 2: "off", 3: "encrypting", 4: "decrypting", 5: "suspended", 6: "locked"}
+
+
+def encryption_of(p: dict, shell_state: int | None = None) -> dict | None:
+    """What is known about a partition's encryption: {"kind": "BitLocker"|"LUKS"|"FileVault", "state": …,
+    "percent"?}. state: on, off, locked, unlocked, encrypting, decrypting, suspended. None = not known."""
+    bl = p.get("bitlocker")
+    if bl and bl.get("protection"):                     # manage-bde (administrator): the most exact; its
+        # wording is translated on non-English Windows, and then nothing was recognised: use the rest
+        conv = (bl.get("conversion") or "").lower()
+        pct = bl.get("percent")
+        if bl.get("lock") == "Locked":
+            st = "locked"
+        elif "progress" in conv and "decrypt" in conv:
+            st = "decrypting"
+        elif "progress" in conv:
+            st = "encrypting"
+        elif bl.get("protection") == "On":
+            st = "on"
+        elif pct:                                       # encrypted, but the key is not protected
+            st = "suspended"
+        else:
+            st = "off"
+        out = {"kind": "BitLocker", "state": st}
+        if pct is not None:
+            out["percent"] = pct
+        return out
+    if shell_state in SHELL_BITLOCKER:
+        return {"kind": "BitLocker", "state": SHELL_BITLOCKER[shell_state]}
+    if p.get("fs") == "bitlocker":
+        return {"kind": "BitLocker", "state": "locked"}
+    if p.get("fs") == "luks":
+        return {"kind": "LUKS", "state": "unlocked" if p.get("holders") else "locked"}
+    if p.get("fileVault") is not None:
+        return {"kind": "FileVault", "state": "on" if p["fileVault"] else "off"}
+    return None
 
 
 def win_inventory() -> dict:
@@ -319,6 +372,12 @@ def _win_from_storage(data: dict) -> dict:
                 "pagefile": bool(letter and letter in pagefile_letters),
                 "isBootVolume": _cim_bool(p.get("IsBoot")),
             }
+            try:
+                enc = encryption_of(part, int((data.get("bitlocker") or {}).get(letter)) if letter and (data.get("bitlocker") or {}).get(letter) is not None else None)
+            except (TypeError, ValueError):
+                enc = None
+            if enc:
+                part["encryption"] = enc
             if vol and vol.get("DriveType") == 2:
                 disk["removable"] = True
             if vol and (vol.get("FileSystem") or "").upper() == "RAW" and part["size"]:

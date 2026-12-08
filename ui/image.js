@@ -226,6 +226,17 @@ function paintResult(e) {
   }
 }
 
+/* A write started elsewhere (a backup's drive image restored onto a drive): show its progress here. */
+window.followImageJob = async function (diskId) {
+  IM.mode = 'restore'; IM.info = null; IM.path = ''; IM.result = null;
+  const r = $('input[name=imgmode][value=restore]'); if (r) r.checked = true;
+  showTab('image');
+  await loadTargets();
+  IM.disk = diskId; IM.running = true; IM.result = null; IM.seq = 0;
+  renderImage();
+  clearInterval(IM.timer); IM.timer = setInterval(pollImage, 400);
+};
+
 /* Entry point for the Disks tab's right-click menu / Actions strip. */
 window.openImageFor = async function (mode, diskId, partId) {
   IM.mode = mode; IM.result = null; IM.info = null; IM.path = '';

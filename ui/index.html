@@ -361,8 +361,18 @@
     <span class="grow"></span>
     <button class="btn small hidden" id="bkRsAdopt" title="Back up to this backup again from this computer, keeping its versions">Add as a backup on this computer</button>
     <div id="bkRsErr" class="error hidden"></div>
+    <button class="btn hidden" id="bkRsDisk" title="Write this drive image straight onto a drive, without saving an .img file first">Restore onto a drive…</button>
     <button class="btn primary" id="bkRsGo" disabled>Restore</button>
   </div>
+</dialog>
+
+<dialog id="dlgBkDisk" class="dlg">
+  <div class="dlg-head"><h3 id="bkRdTitle">Restore onto a drive</h3><button class="icon-btn" data-close>✕</button></div>
+  <div class="dlg-body">
+    <p class="hint" id="bkRdWhat"></p>
+    <div id="bkRdList"></div>
+  </div>
+  <div class="dlg-foot"><div id="bkRdErr" class="error grow hidden"></div><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn danger" id="bkRdGo" disabled>Restore…</button></div>
 </dialog>
 
 <dialog id="dlgBkOpen" class="dlg wide">

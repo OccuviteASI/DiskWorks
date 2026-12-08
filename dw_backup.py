@@ -266,6 +266,9 @@ class Backup:
         if path == "/api/backup/jobs":
             h._json(self.overview())
             return True
+        if path == "/api/backup/imagestream":
+            self._serve_image(h, q.get("t", [""])[0])
+            return True
         if path == "/api/backup/events":
             since = int(q.get("since", ["0"])[0])
             h._json({"events": self.events.since(since), "seq": self.events.seq, "state": self.state,
@@ -286,6 +289,7 @@ class Backup:
             "/api/backup/restore": lambda: self.enqueue({"kind": "restore", "handle": str(b.get("handle")), "sid": str(b.get("sid")),
                                                          "items": b.get("items") or [], "target": str(b.get("target") or "original"),
                                                          "conflict": str(b.get("conflict") or "rename")}),
+            "/api/backup/restoredisk": lambda: self.restore_disk(b, h.server.server_address[1]),
             "/api/backup/pin": lambda: self.pin(str(b.get("handle")), str(b.get("sid")), bool(b.get("on"))),
             "/api/backup/destroy": lambda: self.destroy(str(b.get("id"))),
             "/api/backup/readd": lambda: self.readd(str(b.get("id"))),
@@ -723,7 +727,7 @@ class Backup:
     def browse(self, handle: str, sid: str, src: int, path: str) -> dict:
         snap = self._snapshot(handle, sid)
         if src < 0:
-            return {"sources": [{"index": i, **{k: s.get(k) for k in ("type", "path", "label", "size")}} for i, s in enumerate(snap["sources"])]}
+            return {"sources": [{"index": i, **{k: s.get(k) for k in ("type", "path", "label", "size", "part", "model")}} for i, s in enumerate(snap["sources"])]}
         tree = snap["_tree"]
         items = []
         for e in tree.get((src, path), []):
@@ -734,7 +738,88 @@ class Backup:
                 size, count = _dir_total(tree, src, e[1])
             items.append({"name": name, "path": e[1], "type": e[2], "size": size, "mtime": e[4] / 1e9 if e[4] else None, "count": count})
         items.sort(key=lambda x: (x["type"] != "d", x["name"].lower()))
-        return {"items": items, "source": {k: snap["sources"][src].get(k) for k in ("type", "path", "label")}}
+        return {"items": items, "source": {k: snap["sources"][src].get(k) for k in ("type", "path", "label", "size", "part", "model")}}
+
+    # -- a stored drive image straight onto a drive (0.9.4) --------------------------------------------
+    def restore_disk(self, b: dict, port: int) -> dict:
+        """Write a backed-up drive image onto a drive (or a partition image into a partition) without
+        an .img file in between: the disk writer (elevated helper) pulls the image from this app over
+        its own loopback port, one stored piece at a time, and verifies what it wrote."""
+        import secrets
+        handle, sid, si = str(b.get("handle")), str(b.get("sid")), int(b.get("src") or 0)
+        if self.running() or self.queue:
+            raise RuntimeError("A backup task is running; wait for it to finish (or skip it), then restore the drive.")
+        if getattr(self, "disk_stream", None):
+            raise RuntimeError("A drive is already being restored.")
+        o = self._handle(handle)
+        snap = self._snapshot(handle, sid)
+        if not 0 <= si < len(snap["sources"]) or snap["sources"][si].get("type") != "image":
+            raise RuntimeError("That is not a drive image.")
+        src = snap["sources"][si]
+        e = next((x for x in snap["entries"] if x[0] == si and x[2] == "i"), None)
+        if e is None:
+            raise RuntimeError("That version does not hold the drive image.")
+        if src.get("part") and not b.get("part"):
+            raise RuntimeError("This is the image of one partition; choose the partition to restore it into.")
+        if not src.get("part") and b.get("part"):
+            raise RuntimeError("This is the image of a whole drive; choose a drive, not a partition.")
+        token = secrets.token_hex(24)
+        st = {"token": token, "repo": o["repo"], "entry": e, "error": None, "served": False, "label": src.get("label") or "drive"}
+        self.disk_stream = st
+
+        def on_end(why):
+            self.disk_stream = None
+            with self.qcv:
+                self.qcv.notify_all()
+            if why is None:
+                return None
+            return f"{why} ({st['error']})" if st["error"] else why
+
+        body = {"disk": b.get("disk"), "confirm": bool(b.get("confirm")), "verify": True}
+        if b.get("part"):
+            body["part"] = b["part"]
+        try:
+            return self.app.jobs.image.start("image_write", body, "Restoring a drive image",
+                                             stream={"url": f"http://127.0.0.1:{port}/api/backup/imagestream?t={token}",
+                                                     "size": int(e[3]), "name": f"{st['label']} ({_when(snap['ts'])})"}, on_end=on_end)
+        except Exception:
+            self.disk_stream = None
+            raise
+
+    def _serve_image(self, h, token: str) -> None:
+        import hmac
+        st = getattr(self, "disk_stream", None)
+        if not st or st["served"] or not hmac.compare_digest(st["token"], token):
+            h.send_error(404)
+            return
+        st["served"] = True                     # one reader, once
+        e, repo = st["entry"], st["repo"]
+        h.send_response(200)
+        h.send_header("Content-Type", "application/octet-stream")
+        h.send_header("Content-Length", str(int(e[3])))
+        h.end_headers()
+        left = int(e[3])
+        zero_ids: set[str] = set()
+        zeros = bytes(br.CHUNK)
+        try:
+            for cid in e[6] or []:
+                if self.disk_stream is not st or left <= 0:
+                    break
+                if cid in zero_ids:
+                    data = zeros
+                else:
+                    data = repo.get_chunk(cid)
+                    if len(data) == br.CHUNK and not data.strip(b"\0"):
+                        zero_ids.add(cid)
+                data = data[:left]
+                h.wfile.write(data)
+                left -= len(data)
+        except (BrokenPipeError, ConnectionError):
+            pass                                # the writer stopped (cancelled or failed); it reports why
+        except Exception as ex:                 # the backup could not be read: the writer sees a short stream
+            st["error"] = f"the backup could not be read: {ex}"
+            self.app.info(f"Backup: restoring {st['label']} to a drive stopped: {ex}")
+        h.close_connection = True
 
     def pin(self, handle: str, sid: str, on: bool) -> dict:
         o = self._handle(handle)
@@ -790,7 +875,7 @@ class Backup:
     def _worker(self) -> None:
         while not self.app.stop.is_set():
             with self.qcv:
-                while not self.queue and not self.app.stop.is_set():
+                while (not self.queue or getattr(self, "disk_stream", None)) and not self.app.stop.is_set():
                     self.qcv.wait(2)
                 if self.app.stop.is_set():
                     return
@@ -1491,12 +1576,17 @@ class Runner:
     def _find_disk(self, s: dict) -> tuple[dict, dict | None]:
         inv = self.svc.app.current_inventory()
         disk = None
+
+        def size_ok(d):        # the saved size is the drive's, or (0.9.4) the partition's when one partition is imaged
+            if not s.get("size") or s.get("partNumber"):
+                return True
+            return d.get("size") == s["size"]
         for d in inv.get("disks", []):
-            if s.get("serial") and d.get("serial") == s["serial"] and (not s.get("size") or d.get("size") == s["size"]):
+            if s.get("serial") and d.get("serial") == s["serial"] and size_ok(d):
                 disk = d
                 break
         if disk is None:
-            disk = next((d for d in inv.get("disks", []) if d["id"] == s.get("disk") and (not s.get("size") or d.get("size") == s["size"])), None)
+            disk = next((d for d in inv.get("disks", []) if d["id"] == s.get("disk") and size_ok(d)), None)
         if disk is None:
             raise RuntimeError(f"The drive {s.get('label') or s.get('model') or ''} is not connected.")
         part = None
