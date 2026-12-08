@@ -40,6 +40,7 @@ jobs:
           python tools/surface_unit.py
           python tools/dupes_unit.py
           python tools/restoredisk_unit.py
+          python tools/vss_unit.py
       - name: Build DiskWorks.app
         env:
           PYTHON: python

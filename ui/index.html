@@ -306,8 +306,14 @@
         <p class="hint" style="margin:2px 0 6px">Everything is compressed; photos, videos and zip files are already compressed and stay about the same size. A new setting applies to data stored from now on.</p>
         <label class="chk"><input type="checkbox" id="bkEdVerify"> Verify: read back everything written and check it</label>
         <label class="chk"><input type="checkbox" id="bkEdNotify"> Notify me when a backup fails or a connected drive is done</label>
+        <div id="bkEdSnapRow" class="hidden">
+          <label class="chk"><input type="checkbox" id="bkEdSnap"> <span id="bkEdSnapLabel">Use a snapshot, so open files are included</span></label>
+          <p class="hint" id="bkEdSnapHint" style="margin:2px 0 4px"></p>
+          <div class="hint" id="bkEdMethod" style="margin:0 0 6px"></div>
+        </div>
       </div>
-      <div class="field" style="margin-top:10px"><label for="bkEdExcl">Skip these (one per line: a name like <code>*.tmp</code> or <code>node_modules</code> anywhere, or a path like <code>Videos/*.mkv</code>)</label><textarea id="bkEdExcl" rows="5" style="width:100%"></textarea></div>
+      <div class="field" style="margin-top:10px"><label for="bkEdExcl">Skip these (one per line: a name like <code>*.tmp</code> or <code>node_modules</code> anywhere, or a path like <code>Videos/*.mkv</code>)</label><textarea id="bkEdExcl" rows="5" style="width:100%" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn small" id="bkEdExclFiles">Skip files…</button><button class="btn small" id="bkEdExclFolder">Skip a folder…</button><span class="hint">Pick what this backup should leave out; each is added above as its full path.</span></div></div>
     </div>
   </div>
   <div class="dlg-foot"><div id="bkEdErr" class="error grow hidden"></div><span class="grow"></span><button class="btn" data-close>Cancel</button><button class="btn primary" id="bkEdSave">Save</button></div>

@@ -613,6 +613,43 @@ Routes: `GET /api/backup/jobs`, `/api/backup/events`; `POST /api/backup/save | d
 cancel | test | open | close | versions | browse | restore | pin | forget | check | pick |
 forgetkey`. Handles: `job:<id>` for a job's store, `open:<rnd>` for Open a backup.
 
+### Snapshot-consistent backups (0.9.5)
+
+`dw_snap.py` is the one interface the backup runner uses; `dw_vss.py` (Windows) and `dw_lvm.py`
+(Linux) are behind it. A snapshot is `{kind, id, live, frozen}`: `live` is where the volume really
+is (`C:\`, `/home`), `frozen` where its frozen copy is read.
+
+| | Windows (VSS) | Linux (LVM) |
+|---|---|---|
+| Made with | `Win32_ShadowCopy.Create` (context ClientAccessible) through PowerShell; `vssadmin create shadow` does not exist on desktop Windows | `lvcreate -s`, 90 % of the volume group's free space, at most the volume's size |
+| Read from | `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopyN\…`, unprivileged, file permissions apply | `/run/diskworks-snap/dwsnap<8 hex>`, mounted `ro,nosuid,nodev` (`nouuid` for XFS) |
+| Elevated piece | `%ProgramFiles%\DiskWorks\vss-agent.ps1`, run by the on-demand task "DiskWorks VSS" (RunLevel highest, this user) | `/usr/local/libexec/diskworks-snapshot` (Python, stdlib), run with `sudo -n` through `/etc/sudoers.d/diskworks-snapshot` |
+| Request / answer | `<state>\vss-request.json` (nonce) → `%ProgramData%\DiskWorks\vss\<nonce>.json` (admin-writable only) | arguments → one JSON line on stdout |
+| Knows its own | ids in `HKLM\SOFTWARE\DiskWorks\Vss` | the name pattern `dwsnap<8 hex>` |
+| Requests | ping, create (a drive letter), check, delete, sweep | ping, probe, create (a path), status, delete, sweep |
+
+Why a separate elevated piece and not the helper: scheduled backups run unattended, so the
+approval is given once (R-131). What then runs elevated without a prompt must not be changeable
+without administrator rights; the per-user install folder is. So it is a short script in an
+administrator-only place that can do nothing but manage its own snapshots, and nothing in a
+request is executed.
+
+Runner (`dw_backup.Runner`): `_frozen(path)` makes one snapshot per volume per run (or records why
+not: plain copy) and maps the path; the scan reads the frozen tree while entries, the skip list and
+messages keep the live paths (`_live`). On Linux a folder that is another file system's mount point
+is read from that file system (its own snapshot, or live), since the snapshot only has the empty
+folder. `check_snaps()` runs every 2 minutes and before the version is written: a dropped snapshot
+fails the run with no version. `release()` runs in `finally`. The worker thread sweeps left-over
+snapshots before its first task.
+
+Plain copy: `_file` retries a locked file (3 tries, budget 40 per run), re-reads a file whose size
+or time changed during the read (3 tries), then stores it as read with time stamp 0 (never matched
+as unchanged) and lists it. The stored size is always the bytes actually read.
+
+Tests: `tools/vss_unit.py` (everywhere; the live VSS part on Windows as administrator),
+`tools/lvm_test.py` (Linux with lvm2, sudo, loop devices). Both run on GitHub's machines from the
+workflow `wintest.yml` on a push to a `ci/...` branch, and in the release build.
+
 ## 10. Bundled assets and build pipeline
 
 What ships today. Planned bundles are listed separately below; `fetch-helpers.py` is the

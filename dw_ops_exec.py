@@ -47,6 +47,10 @@ def verbs(helper) -> dict:
     try:
         import dw_surface
         out.update(dw_surface.helper_verbs(helper))
+        import dw_vss
+        out.update(dw_vss.helper_verbs(helper))
+        import dw_lvm
+        out.update(dw_lvm.helper_verbs(helper))
     except ImportError:
         pass
     return out

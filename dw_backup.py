@@ -289,6 +289,9 @@ class Backup:
             "/api/backup/restore": lambda: self.enqueue({"kind": "restore", "handle": str(b.get("handle")), "sid": str(b.get("sid")),
                                                          "items": b.get("items") or [], "target": str(b.get("target") or "original"),
                                                          "conflict": str(b.get("conflict") or "rename")}),
+            "/api/backup/snap/install": lambda: self.snap_install(),
+            "/api/backup/snap/remove": lambda: self.snap_remove(),
+            "/api/backup/snap/method": lambda: self.snap_method([str(x) for x in (b.get("paths") or [])][:40]),
             "/api/backup/restoredisk": lambda: self.restore_disk(b, h.server.server_address[1]),
             "/api/backup/pin": lambda: self.pin(str(b.get("handle")), str(b.get("sid")), bool(b.get("on"))),
             "/api/backup/destroy": lambda: self.destroy(str(b.get("id"))),
@@ -346,6 +349,7 @@ class Backup:
             jobs = [self.public(j) for j in self.jobs]
         return {"jobs": jobs, "state": self.state, "volumes": sources, "places": places, "disks": disks,
                 "autostart": auto, "helper": bool(self.app.helper_ready()), "excludes": br.DEFAULT_EXCLUDES,
+                "snap": self.snap_state(),
                 "opened": [{"handle": k, "label": v["label"]} for k, v in self.opened.items() if k.startswith("open:")],
                 "removed": [{"id": r["id"], "name": r["name"], "destText": bd.describe(r.get("dest") or {}), "removedAt": r.get("removedAt"),
                              "versions": (r.get("state") or {}).get("versions"), "sources": [s.get("label") or s.get("path") for s in r.get("sources", [])]}
@@ -407,6 +411,7 @@ class Backup:
                 "encrypt": bool(j.get("encrypt")) if not old else bool(old.get("encrypt")),
                 "verify": bool(j.get("verify", True)),
                 "notify": bool(j.get("notify", True)),
+                "snapshot": bool(j.get("snapshot")),
                 "thinWhenFull": bool(j.get("thinWhenFull", True)),
                 "maxBytes": max(0, int(j.get("maxBytes") or 0)),
                 "compression": j.get("compression") if j.get("compression") in COMPRESSION else "standard",
@@ -740,6 +745,78 @@ class Backup:
         items.sort(key=lambda x: (x["type"] != "d", x["name"].lower()))
         return {"items": items, "source": {k: snap["sources"][src].get(k) for k in ("type", "path", "label", "size", "part", "model")}}
 
+    # -- snapshots: the one-time approval (0.9.5, dw_snap.py) ---------------------------------------------
+    def snap_state(self) -> dict:
+        import dw_snap
+        kind = "vss" if IS_WIN else "lvm" if sys.platform.startswith("linux") else None
+        return {"supported": dw_snap.supported(), "installed": dw_snap.installed(), "kind": kind}
+
+    def _elevated(self, wait: float = 120):
+        """The helper, started (one prompt) when it is not running yet."""
+        app = self.app
+        if not app.helper_ready():
+            app.start_helper()
+            t0 = time.time()
+            while time.time() - t0 < wait and not app.helper_ready():
+                if app.helper is not None and app.helper.state == "failed":
+                    break
+                time.sleep(0.3)
+        if not app.helper_ready():
+            raise RuntimeError("Administrator approval is needed once for this; it was not given.")
+        return app.helper
+
+    def snap_install(self) -> dict:
+        import dw_snap
+        if IS_WIN:
+            import dw_vss
+            user = f"{os.environ.get('USERDOMAIN') or ''}\\{os.environ.get('USERNAME') or ''}".strip("\\")
+            self._elevated().request("vss_install", {"stateDir": self.app.sd, "user": user}, timeout=180)
+            dw_vss.forget_cache()
+            r = dw_vss.request(self.app.sd, "ping", timeout=60)       # it must really run elevated, started by us
+            if not r.get("admin"):
+                raise RuntimeError("The snapshot task runs, but without administrator rights: this account is not an administrator itself.")
+        elif sys.platform.startswith("linux"):
+            import dw_lvm
+            import getpass
+            self._elevated().request("lvm_install", {"user": getpass.getuser()}, timeout=120)
+            dw_lvm.forget_cache()
+            if not dw_lvm.request("ping", timeout=30).get("root"):
+                raise RuntimeError("The snapshot tool was installed but does not run as root.")
+        else:
+            raise RuntimeError("Snapshots are available on Windows (VSS) and on Linux with LVM. Here backups are plain copies.")
+        self.app.info("Backup: snapshots are approved on this computer (the snapshot tool is installed)")
+        return {"ok": True, **self.snap_state()}
+
+    def snap_remove(self) -> dict:
+        with self.lock:
+            using = [j["name"] for j in self.jobs if j.get("snapshot")]
+        if using:
+            raise RuntimeError("Still used by: " + ", ".join(using[:4]) + ". Untick the option in those backups first.")
+        self._elevated().request("vss_remove" if IS_WIN else "lvm_remove", {}, timeout=180)
+        if IS_WIN:
+            import dw_vss
+            dw_vss.forget_cache()
+        else:
+            import dw_lvm
+            dw_lvm.forget_cache()
+        self.app.info("Backup: the snapshot tool was removed")
+        return {"ok": True, **self.snap_state()}
+
+    def snap_method(self, paths: list[str]) -> dict:
+        """What a backup of these folders would use, and why, before it starts."""
+        import dw_snap
+        out, seen = [], {}
+        roots = self._roots()
+        for p in paths:
+            rp = resolve_path(p, None, roots) or p
+            vol = dw_snap.volume_of(rp) if dw_snap.supported() else None
+            key = vol or rp
+            if key not in seen:
+                seen[key] = dw_snap.method(rp) if dw_snap.supported() else ("plain", "this system has no snapshots DiskWorks can use")
+            m, why = seen[key]
+            out.append({"path": p, "volume": (vol[:2] if IS_WIN and vol else vol) or p, "method": m, "name": dw_snap.NAMES[m], "why": why})
+        return {"methods": out}
+
     # -- a stored drive image straight onto a drive (0.9.4) --------------------------------------------
     def restore_disk(self, b: dict, port: int) -> dict:
         """Write a backed-up drive image onto a drive (or a partition image into a partition) without
@@ -873,6 +950,14 @@ class Backup:
         return {"kind": t["kind"], "job": t.get("job"), "name": name, "why": t.get("why")}
 
     def _worker(self) -> None:
+        try:        # snapshots a crash or power cut left behind: none is in use before the first task
+            import dw_snap
+            if dw_snap.installed():
+                n = dw_snap.sweep(self.app.sd)
+                if n:
+                    self.app.info(f"Backup: removed {n} snapshot{'' if n == 1 else 's'} left over from an interrupted backup")
+        except Exception as e:
+            self.app.info(f"Backup: left-over snapshots could not be checked ({e})")
         while not self.app.stop.is_set():
             with self.qcv:
                 while (not self.queue or getattr(self, "disk_stream", None)) and not self.app.stop.is_set():
@@ -987,6 +1072,8 @@ class Backup:
                 except Exception:
                     pass
                 raise
+            finally:
+                runner.release()
             if self._cancelled():
                 raise _Cancelled()
             self._progress(phase="Thinning old versions")
@@ -1276,6 +1363,13 @@ class Runner:
     def __init__(self, svc: Backup, job: dict, repo):
         self.svc, self.job, self.repo = svc, job, repo
         self.exclude = br.Excluder(job.get("excludes") or [])
+        self.snaps: dict[str, dict | None] = {}      # volume ("C:\\", "/home") -> its snapshot for this run (None: plain copy)
+        self.methods: dict[str, tuple[str, str]] = {}   # volume -> (method, why plain)
+        self.mounts: set[str] = set()                # Linux: other file systems mounted inside a snapshotted one
+        self.changed: list[str] = []                 # plain copy: files that kept changing while they were read
+        self.changed_count = 0
+        self.retry_budget = 40                       # plain copy: locked files worth waiting for
+        self.last_snap_check = time.time()
         self.skipped: list[str] = []
         self.skipped_count = 0
         self.stats = {"files": 0, "images": 0, "dirs": 0, "bytes": 0, "read": 0, "uploaded": 0, "newChunks": 0, "reused": 0}
@@ -1300,7 +1394,79 @@ class Runner:
             except RuntimeError:
                 pass
 
+    # -- snapshots: read a frozen copy of the volume (dw_snap.py: Windows VSS, Linux LVM) ----------------
+    def _frozen(self, p: str) -> str:
+        """Where to read p from: a snapshot of its volume when the backup asks for one and one can be made."""
+        if not self.job.get("snapshot"):
+            return p
+        import dw_snap
+        if not dw_snap.supported():
+            return p
+        vol = dw_snap.volume_of(p)
+        if vol is None:
+            self.methods.setdefault(p, ("plain", "it is a network path"))
+            return p
+        if vol not in self.snaps:
+            self.snaps[vol] = None
+            name = vol[:2] if IS_WIN else vol
+            try:
+                self.svc._progress(phase=f"Taking a snapshot of {name}")
+                s = dw_snap.create(self.svc.app.sd, p)
+                self.snaps[vol] = s
+                self.methods[vol] = (s["kind"], "")
+                self.svc._ev("info", f"Method for {name}: {dw_snap.NAMES[s['kind']]} (files are read as they were at this moment; open files are included)")
+                if s.get("warn"):
+                    self.svc._ev("warn", f"{name}: {s['warn']}")
+                if not IS_WIN:
+                    self.mounts = _mountpoints()
+            except Exception as e:
+                self.methods[vol] = ("plain", str(e))
+                self.svc._ev("warn", f"Method for {name}: {dw_snap.NAMES['plain']}, because {e}")
+        s = self.snaps[vol]
+        return dw_snap.frozen_path(s, os.path.realpath(p) if not IS_WIN else p) if s else p
+
+    def _is_frozen(self, path: str) -> bool:
+        return any(s and path.startswith(s["frozen"]) for s in self.snaps.values())
+
+    def _live(self, path: str) -> str:
+        if not self.snaps:
+            return path
+        import dw_snap
+        return dw_snap.live_path(self.snaps.values(), path)
+
+    def check_snaps(self) -> None:
+        """A snapshot the system dropped (out of room) cannot be trusted: stop, save nothing."""
+        import dw_snap
+        for vol, s in self.snaps.items():
+            if s:
+                ok, why = dw_snap.still_good(self.svc.app.sd, s)
+                if not ok:
+                    raise RuntimeError(f"The snapshot of {vol[:2] if IS_WIN else vol} did not last for the whole backup: {why}. "
+                                       "Nothing was saved from this run; the next one starts with a fresh snapshot.")
+
+    def release(self) -> None:
+        """Delete this run's snapshots (always, however the run ended)."""
+        import dw_snap
+        for vol, s in list(self.snaps.items()):
+            if s:
+                try:
+                    dw_snap.delete(self.svc.app.sd, s)
+                except Exception as e:
+                    self.svc.app.info(f"Backup: the snapshot of {vol} could not be removed now ({e}); it is removed when DiskWorks next starts")
+        self.snaps = {}
+
+    def method_summary(self) -> tuple[str, str]:
+        kinds = {m for m, _ in self.methods.values()}
+        if not self.job.get("snapshot") or not kinds:
+            return "plain", ""
+        if kinds == {"plain"}:
+            return "plain", next(w for _, w in self.methods.values())
+        if len(kinds) == 1:
+            return kinds.pop(), ""
+        return "mixed", "; ".join(f"{v}: {w}" for v, (m, w) in self.methods.items() if m == "plain")
+
     def skip(self, path: str, why: str) -> None:
+        path = self._live(path)
         self.skipped_count += 1
         if len(self.skipped) < 200:
             self.skipped.append(f"{path}: {why}")
@@ -1322,12 +1488,13 @@ class Runner:
                 base = p if os.path.isdir(p) else os.path.dirname(p)
                 sources.append({"type": "path", "path": p, "base": base, "label": s.get("label") or _label_of(p), "dir": os.path.isdir(p)})
                 si = len(sources) - 1
+                fp = self._frozen(p)
                 if os.path.isdir(p):
-                    self._scan(si, p, "", plan)
+                    self._scan(si, fp, "", plan, p)
                 else:
                     try:
-                        stt = os.stat(p)
-                        plan.append((si, os.path.basename(p), "f", p, stt))
+                        stt = os.stat(fp)
+                        plan.append((si, os.path.basename(p), "f", fp, stt))
                     except OSError as e:
                         self.skip(p, _oserr(e))
             elif s["type"] == "image":
@@ -1386,14 +1553,23 @@ class Runner:
                 if chunks is not None:
                     self.stats["reused"] += 1
                 else:
-                    self.svc._progress(current=ab)
-                    chunks = self._file(ab, stt.st_size)
-                    if chunks is None:
+                    self.svc._progress(current=self._live(ab))
+                    got = self._file(ab, stt)
+                    if got is None:
                         continue
+                    chunks, stt = got
                 entries.append([si, rel, "f", stt.st_size, stt.st_mtime_ns, stt.st_mode & 0o7777, chunks])
-                self.cp_entries[_norm(sources[si]["base"]) + "\0" + rel] = [stt.st_size, stt.st_mtime_ns, stt.st_mode & 0o7777, chunks]
+                if stt.st_mtime_ns:
+                    self.cp_entries[_norm(sources[si]["base"]) + "\0" + rel] = [stt.st_size, stt.st_mtime_ns, stt.st_mode & 0o7777, chunks]
                 if time.time() - self.last_cp > 60:
                     self._save_checkpoint()
+                if self.snaps and time.time() - self.last_snap_check > 120:
+                    self.last_snap_check = time.time()
+                    try:
+                        self.check_snaps()
+                    except RuntimeError as ex:
+                        self.error = ex
+                        break
                 self.stats["files"] += 1
                 self.stats["bytes"] += stt.st_size
             elif kind == "i":
@@ -1413,12 +1589,23 @@ class Runner:
             if self.svc._cancelled():
                 raise _Cancelled()
             raise self.error
+        if self.snaps:
+            try:
+                self.check_snaps()
+            except RuntimeError:
+                self._save_checkpoint()
+                raise
+        if self.changed_count:
+            self.svc._ev("warn", f"{self.changed_count:,} file{'' if self.changed_count == 1 else 's'} kept changing while being copied (the copy may not be consistent; a snapshot avoids this): "
+                         + ", ".join(self.changed[:5]) + ("…" if self.changed_count > 5 else ""))
+        method, method_why = self.method_summary()
         self.svc._progress(phase="Saving the version", current="")
         snap = {"v": 1, "ts": t0, "time": br.now_iso(), "job": self.job["name"], "jobId": self.job["id"], "host": socket.gethostname(),
                 "kind": "backup", "sources": sources, "entries": entries,
                 # the job's settings (never passwords), so Open a backup -> Add as a backup gets them back
-                "settings": {k: self.job.get(k) for k in ("excludes", "schedule", "retention", "compression", "verify", "notify", "thinWhenFull", "maxBytes")},
-                "stats": {**self.stats, "skipped": self.skipped_count, "seconds": round(time.time() - t0, 1)}, "skipped": self.skipped}
+                "settings": {k: self.job.get(k) for k in ("excludes", "schedule", "retention", "compression", "verify", "notify", "thinWhenFull", "maxBytes", "snapshot")},
+                "method": method, "changed": self.changed[:200],
+                "stats": {**self.stats, "skipped": self.skipped_count, "changed": self.changed_count, "seconds": round(time.time() - t0, 1)}, "skipped": self.skipped}
         sid = self.repo.write_snapshot(snap)
         self.repo.save_known()
         try:
@@ -1427,7 +1614,8 @@ class Runner:
             pass
         return {"id": sid, "files": self.stats["files"], "images": self.stats["images"], "bytes": self.stats["bytes"], "uploaded": self.stats["uploaded"],
                 "read": self.stats["read"], "reused": self.stats["reused"], "skippedCount": self.skipped_count,
-                "skipped": self.skipped[:20], "seconds": round(time.time() - t0, 1)}
+                "skipped": self.skipped[:20], "seconds": round(time.time() - t0, 1),
+                "method": method, "methodWhy": method_why, "changedCount": self.changed_count, "changed": self.changed[:20]}
 
     def _previous(self) -> dict:
         """(source base, rel) -> entry of this job's newest version, to skip unchanged files."""
@@ -1478,7 +1666,9 @@ class Runner:
             pass
         self.last_cp = time.time()
 
-    def _scan(self, si: int, top: str, rel: str, plan: list) -> None:
+    def _scan(self, si: int, top: str, rel: str, plan: list, live_top: str | None = None) -> None:
+        """top is where the folder is read (a frozen copy, perhaps); live_top is where it really is."""
+        live_top = (live_top or top).rstrip("\\/")
         stack = [(top, rel)]
         while stack:
             if self.svc._cancelled():
@@ -1493,7 +1683,7 @@ class Runner:
             subdirs = []
             for e in it:
                 er = f"{r}/{e.name}" if r else e.name
-                if self.exclude(er, e.name):
+                if self.exclude(er, e.name, f"{live_top}/{er}"):
                     continue
                 try:
                     if e.is_symlink():
@@ -1505,17 +1695,23 @@ class Runner:
                     if IS_WIN and _is_junction(e):
                         continue
                     if e.is_dir(follow_symlinks=False):
-                        if self.skip_dir and _norm(e.path) == self.skip_dir:
+                        if self.skip_dir and _norm(self._live(e.path)) == self.skip_dir:
                             continue
                         st = e.stat(follow_symlinks=False)
                         plan.append((si, er, "d", e.path, st))
-                        subdirs.append((e.path, er))
+                        sub_read = e.path
+                        if self.mounts:
+                            # another file system is mounted here: the snapshot has only its empty folder
+                            lp = os.path.join(live_top, *er.split("/"))
+                            if lp in self.mounts:
+                                sub_read = self._frozen(lp)
+                        subdirs.append((sub_read, er))
                     elif e.is_file(follow_symlinks=False):
                         plan.append((si, er, "f", e.path, e.stat(follow_symlinks=False)))
                 except OSError as ex:
                     self.skip(e.path, _oserr(ex))
             stack.extend(reversed(subdirs))
-            self.svc._progress(current=d, filesTotal=len(plan))
+            self.svc._progress(current=self._live(d), filesTotal=len(plan))
 
     def _submit(self, cid: str, data: bytes) -> None:
         self.slots.acquire()
@@ -1551,27 +1747,62 @@ class Runner:
             f.result()
         self.futures = []
 
-    def _file(self, path: str, size: int) -> list[str] | None:
-        chunks = []
-        try:
-            with open(path, "rb") as f:
-                while True:
-                    if self.svc._cancelled() or self.error:
-                        return chunks
-                    data = f.read(br.CHUNK)
-                    if not data:
-                        break
-                    cid = self.repo.chunk_id(data)
-                    chunks.append(cid)
-                    with self.lock:
-                        self.stats["read"] += len(data)
-                        self.svc._progress(bytes=self.base_bytes + self.stats["read"])
-                    if not self.repo.has(cid):
-                        self._submit(cid, data)
-        except OSError as e:
-            self.skip(path, _oserr(e))
-            return None
-        return chunks
+    def _file(self, path: str, stt):
+        """(chunks, stat) of one file, or None when it could not be read. From a snapshot a file is
+        read once. Live (plain copy): a locked file is tried again a few times, and a file that changed
+        while it was read is read again; one that never holds still is stored as read and reported."""
+        frozen = self._is_frozen(path)
+        for attempt in range(3):
+            try:
+                chunks, n = self._read(path)
+            except OSError as e:
+                busy = isinstance(e, PermissionError) or getattr(e, "winerror", None) in (32, 33) or e.errno in (13, 16, 26)
+                if busy and not frozen and attempt < 2 and self.retry_budget > 0:
+                    self.retry_budget -= 1
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+                self.skip(path, _oserr(e) + (" (in use by another program)" if busy and not frozen and IS_WIN else ""))
+                return None
+            if self.svc._cancelled() or self.error:
+                return None                 # stopped part-way: this file is not stored (and never counted as done)
+            if frozen:
+                return chunks, _Stat(n, stt.st_mtime_ns, stt.st_mode)
+            try:
+                now = os.stat(path)
+            except OSError:
+                now = None
+            if now is None or (now.st_size == stt.st_size and now.st_mtime_ns == stt.st_mtime_ns and n == stt.st_size):
+                return chunks, _Stat(n, stt.st_mtime_ns, stt.st_mode)
+            stt = now
+            if attempt < 2:
+                with self.lock:                       # read it again: do not count the bytes twice
+                    self.stats["read"] -= n
+                time.sleep(0.3)
+                continue
+            self.changed_count += 1
+            if len(self.changed) < 200:
+                self.changed.append(path)
+            return chunks, _Stat(n, 0, stt.st_mode)       # mtime 0: never taken as unchanged by the next run
+        return None
+
+    def _read(self, path: str) -> tuple[list[str], int]:
+        chunks, n = [], 0
+        with open(path, "rb") as f:
+            while True:
+                if self.svc._cancelled() or self.error:
+                    return chunks, n
+                data = f.read(br.CHUNK)
+                if not data:
+                    break
+                n += len(data)
+                cid = self.repo.chunk_id(data)
+                chunks.append(cid)
+                with self.lock:
+                    self.stats["read"] += len(data)
+                    self.svc._progress(bytes=self.base_bytes + self.stats["read"])
+                if not self.repo.has(cid):
+                    self._submit(cid, data)
+        return chunks, n
 
     def _find_disk(self, s: dict) -> tuple[dict, dict | None]:
         inv = self.svc.app.current_inventory()
@@ -1619,6 +1850,26 @@ class Runner:
                 self._submit(cid, data)
             pos += n
         return chunks
+
+
+class _Stat:
+    """What was really stored of a file: the bytes read, and the time stamp they belong to."""
+
+    def __init__(self, size, mtime_ns, mode):
+        self.st_size, self.st_mtime_ns, self.st_mode = size, mtime_ns, mode
+
+
+def _mountpoints() -> set:
+    out = set()
+    try:
+        with open("/proc/self/mounts", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                p = line.split()
+                if len(p) > 1:
+                    out.add(p[1].replace("\\040", " ").replace("\\011", "\t"))
+    except OSError:
+        pass
+    return out
 
 
 class _Lnk:

@@ -78,6 +78,7 @@ jobs:
           python tools/surface_unit.py
           python tools/dupes_unit.py
           python tools/restoredisk_unit.py
+          python tools/vss_unit.py
       - name: Build DiskWorks.exe
         run: |
           set -o pipefail
@@ -157,6 +158,11 @@ jobs:
           python tools/surface_unit.py
           python tools/dupes_unit.py
           python tools/restoredisk_unit.py
+          python tools/vss_unit.py
+      - name: LVM snapshot backups on a throw-away volume group
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lvm2
+          python tools/lvm_test.py
       - name: Build DiskWorks
         run: |
           set -o pipefail
