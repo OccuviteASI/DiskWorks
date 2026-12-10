@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import dw_win  # noqa: E402
 
 MiB = 2**20
-vhd = os.path.join(tempfile.gettempdir(), f"dwprobe-{os.getpid()}.vhd")
+vhd = os.path.join(os.path.realpath(tempfile.gettempdir()), f"dwprobe-{os.getpid()}.vhd")
 
 
 def dp(lines):
@@ -27,7 +27,10 @@ def ps(script):
 
 
 def number():
-    return int(ps(f"(Get-Disk | Where-Object {{ $_.Location -eq '{vhd}' }}).Number").splitlines()[-1])
+    code, out, err = dw_win.run_powershell("Get-Disk | Where-Object { $_.Location -like '*" + os.path.basename(vhd) + "' } | ForEach-Object { $_.Number }", timeout=120)
+    if not out.strip():
+        print("   Get-Disk:", (err or "").strip()[:300], "| all:", ps("Get-Disk | ForEach-Object { \"$($_.Number)=$($_.Location)\" }")[:400])
+    return int(out.strip().splitlines()[-1])
 
 
 def raw_write(n, data, offset=0, lock=True):
