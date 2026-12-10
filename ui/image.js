@@ -43,6 +43,7 @@ function infoCard(info) {
     ['Compression', info.compression || 'none'],
     ['Kind', { raw: 'Raw disk image', iso: 'ISO image', 'windows-iso': 'Windows installation ISO', vhd: 'Fixed VHD', 'vhd-dynamic': 'Dynamic VHD' }[info.kind] || info.kind],
     ['Boots from USB', info.iso ? (info.hybrid ? 'Yes (hybrid ISO)' : 'No') : (info.table !== 'none' ? 'Has a partition table' : 'Unknown')],
+    ['Written as', 'A raw copy, sector by sector: what other tools call DD or raw mode. DiskWorks always writes this way.'],
   ];
   if (info.volumeId) rows.push(['Volume name', esc(info.volumeId)]);
   if (info.manifest) {
@@ -146,13 +147,13 @@ async function inspectPath(path) {
 async function startImageJob() {
   const t = IM.targets.find(x => x.id === IM.disk);
   if (!t) return;
-  if (S.status?.helper?.state !== 'ready') { toast('Unlock first: imaging needs administrator rights.', 4000); $('#helperPill').click(); return; }
+  if (!(await ensureUnlocked('Imaging needs administrator rights'))) return;
   let body, route;
   if (IM.mode === 'clone') {
     const s = IM.targets.find(x => x.id === IM.src); if (!s) return;
-    const ok = await confirmTyped(`Erase ${t.name} and copy ${s.name} onto it?`,
+    const ok = await confirmErase(`Erase ${t.name} and copy ${s.name} onto it?`,
       `<p>Target: <b>${esc(t.model || t.name)}</b> · ${fmtBytes(t.size)}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</p><p>Everything on it will be replaced by a copy of <b>${esc(s.model || s.name)}</b> (${fmtBytes(s.size)}). The source is only read.</p>`,
-      t.model || t.name, 'Clone now');
+      t.model || t.name, 'Clone now', t);
     if (!ok) return;
     route = '/api/image/write';
     body = { source: IM.src, disk: IM.disk, verify: IM.verify, confirm: true };
@@ -162,10 +163,10 @@ async function startImageJob() {
   } else {
     const info = IM.info || {};
     if (info.rawSize && info.rawSize > t.size && !info.rawSizeEstimate) { toast(`The image (${fmtBytes(info.rawSize)}) is larger than the drive (${fmtBytes(t.size)}).`, 5000); return; }
-    const ok = await confirmTyped(`Erase ${t.name} and write the image?`,
+    const ok = await confirmErase(`Erase ${t.name} and write the image?`,
       `<p><b>${esc(t.model || t.name)}</b> · ${fmtBytes(t.size)}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</p><p>Everything on it will be replaced by <b>${esc(info.name || IM.path)}</b>${info.rawSize ? ' (' + fmtBytes(info.rawSize) + ')' : ''}.</p>` +
       (info.notes || []).filter(n => /NOT boot|not in this build/.test(n)).map(n => `<div class="warn">${esc(n)}</div>`).join(''),
-      t.model || t.name, 'Write now');
+      t.model || t.name, 'Write now', t);
     if (!ok) return;
     route = '/api/image/write';
     body = { path: IM.path, disk: IM.disk, verify: IM.verify, confirm: true };

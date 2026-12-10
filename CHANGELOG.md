@@ -4,6 +4,19 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.7 - 2026-12-10
+
+- **One click is enough when administrator rights are needed.** Starting an image write, a clone,
+  a drive test, a restore onto a drive, opening a partition or applying disk changes while locked
+  now asks for the rights and then carries on by itself. Before, you had to click the button a
+  second time after approving.
+- **Erasing a USB stick or memory card asks "Are you really sure?"** instead of making you type
+  the drive's name. Cancel is the default button, so Enter never erases. Internal disks still have
+  to be named by typing: choosing the wrong one there loses far more.
+- Fixed: Format a drive (Backup) went on after the administrator prompt was declined.
+- The Image tab now says how an image is written: always as a raw copy, sector by sector, which
+  is what other tools call DD or raw mode. There is no other mode to choose.
+
 ## 0.9.6 - 2026-12-10
 
 - **Writing an image or ISO to a USB stick on Windows is sturdier.** Reported: "Writing

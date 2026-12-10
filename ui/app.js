@@ -109,6 +109,25 @@ function confirmTyped(title, html, expected, okLabel = 'Continue') {
   });
 }
 
+/* Erasing a drive (0.9.7). A removable drive (USB stick, card): a plain "Are you really sure?" with
+   Cancel as the default button. An internal disk still has to be named by typing, because picking the
+   wrong one there costs a computer's worth of data. */
+function isRemovableDrive(d) { return !!d && !d.system && (d.removable || d.hotplug || ['USB', 'SD', 'MMC'].includes(d.bus)); }
+function confirmErase(title, html, expected, okLabel, drive) {
+  if (!isRemovableDrive(drive)) return confirmTyped(title, html, expected, okLabel);
+  return new Promise(resolve => {
+    $('#cfTitle').textContent = 'Are you really sure?';
+    $('#cfBody').innerHTML = `<p><b>${esc(title)}</b></p>${html}<div class="warn" style="margin-top:12px">This deletes everything on the chosen drive. It cannot be undone.</div>`;
+    const ok = $('#cfOk'); ok.textContent = okLabel || 'Erase'; ok.disabled = false;
+    const dlg = openDlg('#dlgConfirm');
+    const done = v => { dlg.removeEventListener('close', onClose); closeDlg('#dlgConfirm'); resolve(v); };
+    const onClose = () => done(false);
+    dlg.addEventListener('close', onClose);
+    ok.onclick = () => done(true);
+    setTimeout(() => { const c = $('#dlgConfirm .dlg-foot [data-close]'); if (c) c.focus(); }, 50);   // Enter cancels, it never erases
+  });
+}
+
 /* ------------------------------------------------------------------------ */
 /* Tabs                                                                      */
 /* ------------------------------------------------------------------------ */
@@ -169,6 +188,15 @@ async function unlockAndWait(timeoutMs = 300000) {
     await new Promise(res => setTimeout(res, 500));
   }
   return { ok: false, message: 'Unlocking took too long. Try again.' };
+}
+/* An action that needs administrator rights: ask once (the system prompt), wait for it, and tell the
+   caller to carry on. The action continues by itself; nobody has to click it a second time (0.9.7). */
+async function ensureUnlocked(why) {
+  if (S.status?.helper?.state === 'ready') return true;
+  toast(`${why || 'This needs administrator rights'}: approve the prompt and it continues by itself.`, 6000);
+  const r = await unlockAndWait();
+  if (!r.ok) toast(r.message, 6000);
+  return r.ok;
 }
 $('#helperPill').addEventListener('click', async () => {
   if (S.status?.helper?.state === 'ready') { toast('Already unlocked for this session'); return; }

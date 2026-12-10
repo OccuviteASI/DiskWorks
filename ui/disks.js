@@ -159,13 +159,13 @@ $('#sfGo').addEventListener('click', async () => {
   const d = findDisk(SF.disk); if (!d) return;
   const m = sfMode();
   $('#sfErr').classList.add('hidden');
-  if (S.status?.helper?.state !== 'ready') { toast('Unlock first: reading and writing a whole drive needs administrator rights.', 5000); $('#helperPill').click(); return; }
+  if (!(await ensureUnlocked('Reading and writing a whole drive needs administrator rights'))) return;
   let r;
   if (m === 'scan') r = await api('/api/surface/scan', { disk: SF.disk });
   else {
-    const ok = await confirmTyped(m === 'test' ? `Erase ${d.name} to test it?` : `Erase ${d.name}?`,
+    const ok = await confirmErase(m === 'test' ? `Erase ${d.name} to test it?` : `Erase ${d.name}?`,
       `<p><b>${esc(d.model || d.name)}</b> · ${fmtBytes(d.size)}</p><p>Every byte on it will be overwritten${m === 'test' ? ' with a test pattern and read back' : m === 'zeros' ? ' with zeros' : ' with random data'}. Nothing on it can be recovered afterwards.</p>`,
-      d.model || d.name, 'Erase now');
+      d.model || d.name, 'Erase now', d);
     if (!ok) return;
     r = await api('/api/surface/fill', { disk: SF.disk, pattern: m, verify: $('#sfVerify').checked, confirm: true });
   }

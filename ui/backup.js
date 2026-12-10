@@ -883,13 +883,13 @@ $('#bkRsDisk').onclick = async () => {
 $('#bkRdList').addEventListener('change', e => { if (e.target.name === 'bkRdT') { BK.rd.pick = e.target.value; $('#bkRdGo').disabled = false; } });
 $('#bkRdGo').onclick = async () => {
   const x = BK.rd.rows.find(q => q.key === BK.rd.pick); if (!x) return;
-  if (S.status?.helper?.state !== 'ready') { toast('Unlock first: writing to a drive needs administrator rights.', 4000); $('#helperPill').click(); return; }
+  if (!(await ensureUnlocked('Writing to a drive needs administrator rights'))) return;
   const img = BK.rd.img, ver = BK.versions.find(v => v.id === BK.sid);
   const word = x.p ? `partition ${x.p.number}` : (x.t.model || x.t.name);
   closeDlg('#dlgBkDisk');
-  const ok = await confirmTyped(x.p ? `Erase ${x.title} and restore the image into it?` : `Erase ${x.t.name} and restore the image onto it?`,
+  const ok = await confirmErase(x.p ? `Erase ${x.title} and restore the image into it?` : `Erase ${x.t.name} and restore the image onto it?`,
     `<p><b>${esc(x.title)}</b> · ${fmtBytes(x.size)}</p><p>Everything ${x.p ? 'in that partition' : 'on that drive'} will be replaced by <b>${esc(img.label)}</b> (${fmtBytes(img.size)}) from the backup of ${esc(ver ? dateTime(ver.ts) : 'the chosen version')}. It is read back and verified afterwards.</p>`,
-    word, 'Restore now');
+    word, 'Restore now', x.t);
   if (!ok) return;
   const r = await api('/api/backup/restoredisk', { handle: BK.handle, sid: BK.sid, src: img.src, disk: x.t.id, part: x.p ? x.p.id : undefined, confirm: true });
   if (r.error) { $('#bkRsErr').textContent = r.error; $('#bkRsErr').classList.remove('hidden'); return; }
@@ -973,14 +973,14 @@ $('#bkFmGo').onclick = async () => {
   const fs = $('#bkFmFs').value, label = ($('#bkFmLabel').value.trim() || 'Backups').slice(0, 11);
   if (S.status?.helper?.state !== 'ready') {
     toast('Formatting needs administrator rights: approve the prompt.', 5000);
-    const ok = await unlockAndWait(); if (!ok) return err('Formatting needs administrator rights (Unlock).');
+    const u = await unlockAndWait(); if (!u.ok) return err(u.message || 'Formatting needs administrator rights.');
   }
   const inv = await api('/api/inventory?refresh=1');
   const ops = [{ op: 'table', disk: disk.id, table: 'gpt' }, { op: 'create', disk: disk.id, fs, label, letter: 'auto', quick: true }];
   const plan = await api('/api/ops/plan', { ops, hash: inv.hash });
   if (plan.error || (plan.errors && plan.errors.length)) return err(plan.error || plan.errors[0].message);
   const parts = (disk.partitions || []).map(p => (p.label || p.letter || p.fs || 'partition')).join(', ');
-  const confirmed = await confirmTyped('Erase this drive?', `<p>Everything on <b>${esc(disk.name)} (${esc(disk.model || '')}, ${fmtDec(disk.size)})</b> will be deleted${parts ? ' — ' + esc(parts) : ''}. It becomes one ${esc(fs.toUpperCase())} drive named “${esc(label)}”.</p>`, disk.model || disk.name, 'Erase and format');
+  const confirmed = await confirmErase('Erase this drive?', `<p>Everything on <b>${esc(disk.name)} (${esc(disk.model || '')}, ${fmtDec(disk.size)})</b> will be deleted${parts ? ' — ' + esc(parts) : ''}. It becomes one ${esc(fs.toUpperCase())} drive named “${esc(label)}”.</p>`, disk.model || disk.name, 'Erase and format', disk);
   if (!confirmed) return;
   const r = await api('/api/ops/apply', { ops, hash: inv.hash, confirm: true });
   if (r.error) return err(r.error);

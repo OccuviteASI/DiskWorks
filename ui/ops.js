@@ -230,11 +230,7 @@ $('#btnPreviewCmds').addEventListener('click', () => {
 let applySeq = 0, applyTimer = null;
 $('#btnApply').addEventListener('click', async () => {
   if (!S.plan || !S.pending.length) return;
-  if (S.status?.helper?.state !== 'ready') {
-    toast('Unlock first: changing disks needs administrator rights.', 4000);
-    $('#helperPill').click();
-    return;
-  }
+  if (!(await ensureUnlocked('Changing disks needs administrator rights'))) return;
   let confirm = false;
   if (S.plan.destructive) {
     const disks = S.plan.touched.map(id => findDisk(id, S.inv)).filter(Boolean);
