@@ -66,14 +66,12 @@ async function evaluateLadder() {
   AC.ev = r; renderLadder();
 }
 
-function needUnlock() {
-  if (S.status?.helper?.state === 'ready') return false;
-  toast('Unlock first: opening a partition needs administrator rights.', 4000); $('#helperPill').click();
-  return true;
+async function needUnlock() {
+  return !(await ensureUnlocked('Opening a partition needs administrator rights'));
 }
 
 async function openRung(id) {
-  if (needUnlock()) return;
+  if (await needUnlock()) return;
   AC.busy = true; renderLadder();
   const r = await api('/api/access/open', { part: AC.part, rung: id });
   AC.busy = false;
@@ -104,7 +102,7 @@ function crumbsHtml(path, onRoot) {
 }
 
 async function openBrowser(partId, path = '') {
-  if (needUnlock()) return;
+  if (await needUnlock()) return;
   const p = findPart(partId, S.inv); if (!p) return;
   BR.part = partId; BR.path = path; BR.sel.clear();
   const box = $('#accBrowser'); box.classList.remove('hidden');

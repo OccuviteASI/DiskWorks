@@ -426,10 +426,10 @@ async function vtStart(kind, t) {
   const pr = VT.probe[vtKey(t)] || {};
   let ok;
   if (kind === 'install') {
-    ok = await confirmTyped(`Erase ${t.name} and install Ventoy?`,
+    ok = await confirmErase(`Erase ${t.name} and install Ventoy?`,
       `<p><b>${esc(t.model || t.name)}</b> · ${fmtBytes(t.size)}${t.letters?.length ? ' · ' + esc(t.letters.join(' ')) : ''}</p>
        <p>Everything on it is erased. DiskWorks writes Ventoy ${esc(ver)} (${VT.style.toUpperCase()}) and an empty exFAT partition for your ISOs.</p>`,
-      t.model || t.name, 'Install Ventoy');
+      t.model || t.name, 'Install Ventoy', t);
   } else {
     ok = confirm(`Update Ventoy on ${t.name} from ${pr.version || '?'} to ${ver}?\n\nOnly the boot files are rewritten; the ISOs and other files on the drive stay.`);
   }
