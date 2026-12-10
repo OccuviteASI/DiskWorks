@@ -56,6 +56,28 @@ def _err(what: str) -> RuntimeError:
     return RuntimeError(f"{what} failed: {ctypes.FormatError(code).strip()} (Windows error {code})")
 
 
+# write errors that waiting does not cure
+WRITE_FATAL = {5, 19, 87}
+WRITE_HINTS = {
+    1: "The drive itself refused the write. With USB sticks and card readers this nearly always means the stick is failing or is a "
+       "counterfeit, its write-protect switch is on, or the reader or port does not work properly. Try another USB port (directly on the "
+       "computer, not a hub), then another stick. The drive's actions on the Disks tab have a capacity test that shows whether it is sound.",
+    5: "Windows denied the write. Another program (antivirus, a backup tool, an open Explorer window) holds the drive.",
+    19: "The drive is write-protected (a switch on the stick or card, or the drive has locked itself because it is failing).",
+    21: "The drive is not ready. It may have been unplugged or have lost power.",
+    55: "The drive is no longer there. It was unplugged or dropped off the USB port.",
+    433: "The drive is no longer there. It was unplugged or dropped off the USB port.",
+    1117: "The drive reported an I/O error. It is probably failing; try another USB port, then another drive.",
+    1167: "The drive is not connected any more.",
+}
+
+
+def write_error_text(path: str, offset: int, code: int) -> str:
+    hint = WRITE_HINTS.get(code)
+    base = f"Writing to {path.replace(chr(92) * 2 + '.' + chr(92), '')} failed at {offset:,}: {ctypes.FormatError(code).strip()} (Windows error {code})."
+    return base + (" " + hint if hint else "")
+
+
 class STORAGE_DEVICE_NUMBER(ctypes.Structure):
     _fields_ = [("DeviceType", wt.DWORD), ("DeviceNumber", wt.DWORD), ("PartitionNumber", wt.DWORD)]
 
@@ -126,14 +148,21 @@ class RawDevice:
         return bytes(out[skip: skip + length])
 
     def write_aligned(self, offset: int, mv) -> int:
-        """Write a sector-aligned buffer (memoryview/mmap) at a sector-aligned offset."""
-        self.seek(offset)
+        """Write a sector-aligned buffer (memoryview/mmap) at a sector-aligned offset. A write the
+        device refuses is tried again (USB sticks and card readers fail transiently; 0.9.6)."""
         n = len(mv)
         got = wt.DWORD(0)
         addr = ctypes.addressof(ctypes.c_char.from_buffer(mv))
-        if not k32.WriteFile(self.h, ctypes.c_void_p(addr), n, ctypes.byref(got), None):
-            raise _err(f"Writing {self.path} at {offset}")
-        return got.value
+        code = 0
+        for attempt in range(4):
+            self.seek(offset)
+            if k32.WriteFile(self.h, ctypes.c_void_p(addr), n, ctypes.byref(got), None):
+                return got.value
+            code = ctypes.GetLastError()
+            if code in WRITE_FATAL:
+                break
+            time.sleep(1.0 + attempt)
+        raise RuntimeError(write_error_text(self.path, offset, code))
 
     def flush(self) -> None:
         k32.FlushFileBuffers(self.h)
@@ -197,6 +226,58 @@ def volumes_on_disk(disk_number: int) -> list[str]:
     finally:
         k32.FindVolumeClose(h)
     return out
+
+
+def clean_disk(disk_number: int, log=None) -> bool:
+    """Remove every partition from a disk that is about to be overwritten whole (diskpart clean), so
+    Windows has no old volumes on it to hold, remount or ask about while it is written. What the
+    established imaging tools do first; a stick that refuses raw writes often accepts them after."""
+    for attempt in range(3):
+        try:
+            code, out = run_diskpart([f"select disk {int(disk_number)}", "clean"], timeout=120, log=log, title="Remove the old partitions")
+        except Exception:
+            code = 1
+        if code == 0:
+            time.sleep(1.0)
+            return True
+        time.sleep(1.5)
+    return False
+
+
+def hide_unreadable_volumes(disk_number: int, wait: float = 8.0, log=None) -> list[str]:
+    """After an image is written: take the drive letter off every volume of that disk Windows cannot
+    read (Linux partitions and the like). A letter on such a volume is what makes Windows ask
+    "You need to format the disk" each time something looks at it. Returns the letters removed."""
+    k32.GetVolumePathNamesForVolumeNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD, ctypes.POINTER(wt.DWORD)]
+    k32.GetVolumeInformationW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, wt.LPWSTR, wt.DWORD]
+    k32.DeleteVolumeMountPointW.argtypes = [wt.LPCWSTR]
+    removed: list[str] = []
+    deadline = time.time() + wait
+    while True:
+        for vol in volumes_on_disk(disk_number):
+            names = ctypes.create_unicode_buffer(1024)
+            got = wt.DWORD(0)
+            if not k32.GetVolumePathNamesForVolumeNameW(vol, names, 1024, ctypes.byref(got)):
+                continue
+            paths = [p for p in ctypes.wstring_at(names, got.value).split("\0") if p]
+            if not paths:
+                continue
+            fs = ctypes.create_unicode_buffer(64)
+            if k32.GetVolumeInformationW(vol, None, 0, None, None, None, fs, 64):
+                continue                                   # Windows reads it: leave its letter
+            if ctypes.GetLastError() not in (1005, 1392, 1393):   # unrecognised or corrupt; anything else (not ready yet…) is left alone
+                continue
+            for p in paths:
+                if k32.DeleteVolumeMountPointW(p):
+                    removed.append(p.rstrip("\\"))
+                    if log:
+                        try:
+                            log(f"remove drive letter {p} (not readable by Windows)", 0, 0, "", "Tidy up")
+                        except Exception:
+                            pass
+        if time.time() >= deadline:
+            return removed
+        time.sleep(0.5)
 
 
 # ----------------------------------------------------------------------------

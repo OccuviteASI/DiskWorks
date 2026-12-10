@@ -80,7 +80,7 @@ URL = f"http://127.0.0.1:{srv.server_address[1]}/api/backup/imagestream?t={TOKEN
 
 def write(dev, parts=(), **args):
     disk = {"id": "d", "name": "Disk 9", "model": "Test", "size": dev.size, "logicalSector": 512, "partitions": list(parts), "path": "x", "number": 9}
-    dw_image._open_disk_for_write = lambda helper, d, log: dev
+    dw_image._open_disk_for_write = lambda helper, d, log, clean=False: dev
     dw_image._post_write = lambda d, log: None
     return dw_image.image_write(Helper(disk), 1, {"disk": "d", "stream": {"url": URL, "size": SERVE["claim"], "name": "test"}, **args})
 

@@ -66,7 +66,7 @@ class Helper:
 
 def run(dev, verb, **args):
     disk = {"id": "d", "name": "Disk 9", "model": "Test", "size": dev.size, "logicalSector": 512, "partitions": [], "path": "x", "number": 9}
-    dw_image._open_disk_for_write = lambda helper, d, log: dev
+    dw_image._open_disk_for_write = lambda helper, d, log, clean=False: dev
     dw_image._open_disk_for_read = lambda helper, d: dev
     dw_image._post_write = lambda d, log: None
     return getattr(sf, verb)(Helper(disk), 1, {"disk": "d", **args})
