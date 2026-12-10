@@ -43,6 +43,7 @@ function infoCard(info) {
     ['Compression', info.compression || 'none'],
     ['Kind', { raw: 'Raw disk image', iso: 'ISO image', 'windows-iso': 'Windows installation ISO', vhd: 'Fixed VHD', 'vhd-dynamic': 'Dynamic VHD' }[info.kind] || info.kind],
     ['Boots from USB', info.iso ? (info.hybrid ? 'Yes (hybrid ISO)' : 'No') : (info.table !== 'none' ? 'Has a partition table' : 'Unknown')],
+    ['Written as', 'A raw copy, sector by sector: what other tools call DD or raw mode. DiskWorks always writes this way.'],
   ];
   if (info.volumeId) rows.push(['Volume name', esc(info.volumeId)]);
   if (info.manifest) {

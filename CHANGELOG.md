@@ -14,6 +14,8 @@ pill in the app shows the section below that matches the running version.
   the drive's name. Cancel is the default button, so Enter never erases. Internal disks still have
   to be named by typing: choosing the wrong one there loses far more.
 - Fixed: Format a drive (Backup) went on after the administrator prompt was declined.
+- The Image tab now says how an image is written: always as a raw copy, sector by sector, which
+  is what other tools call DD or raw mode. There is no other mode to choose.
 
 ## 0.9.6 - 2026-12-10
 
