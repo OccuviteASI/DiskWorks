@@ -79,6 +79,7 @@ jobs:
           python tools/dupes_unit.py
           python tools/restoredisk_unit.py
           python tools/vss_unit.py
+          python tools/winimage_test.py
       - name: Build DiskWorks.exe
         run: |
           set -o pipefail

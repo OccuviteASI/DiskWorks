@@ -85,7 +85,7 @@ def surface_fill(helper, rid: int, args: dict) -> dict:
     log = helper.log_cmd(rid)
     helper.note(rid, {"test": "Writing a test pattern to", "zeros": "Overwriting with zeros:", "random": "Overwriting with random data:"}[pattern]
                 + f" {disk['name']} ({disk.get('model')})")
-    dev = dw_image._open_disk_for_write(helper, disk, log)
+    dev = dw_image._open_disk_for_write(helper, disk, log, clean=True)
     buf = mmap.mmap(-1, BLOCK)
     mv = memoryview(buf)
     hashes: list[bytes] = []

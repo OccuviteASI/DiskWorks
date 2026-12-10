@@ -4,6 +4,21 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.6 - 2026-12-10
+
+- **Writing an image or ISO to a USB stick on Windows is sturdier.** Reported: "Writing
+  PhysicalDrive1 at 0 failed: Incorrect function (Windows error 1)", with Windows asking to format
+  the drive.
+  - The stick's old partitions are removed before the image is written, so Windows has nothing on
+    it to hold on to or to ask about while DiskWorks works. The same before a drive is tested or
+    erased.
+  - A write the drive refuses is tried again a few times before DiskWorks gives up.
+  - When it still fails, the message says what the Windows error means and what to try (for error
+    1: another USB port, then another stick; the stick is probably failing).
+  - After an image is written, a partition Windows cannot read (a Linux installer's, for example)
+    no longer keeps a drive letter. That letter is what made Windows ask "You need to format the
+    disk". Partitions Windows can read keep theirs.
+
 ## 0.9.5 - 2026-12-08
 
 - **Snapshot backups: open files are included, nothing is copied half-written.** A new option in a

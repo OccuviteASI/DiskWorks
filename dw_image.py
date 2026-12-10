@@ -222,9 +222,15 @@ class Progress:
         self.helper.progress(self.rid, phase=self.phase, bytes=done, total=self.total, speed=speed, eta=eta, elapsed=el)
 
 
-def _open_disk_for_write(helper, disk: dict, log):
+def _open_disk_for_write(helper, disk: dict, log, clean: bool = False):
+    """clean: the whole disk is about to be replaced; on Windows its old partitions are removed first."""
     if IS_WIN:
         import dw_win
+        if clean and not dw_win.clean_disk(int(disk["number"]), log=log):
+            try:
+                log(f"diskpart clean on disk {disk['number']}", 1, 0, "did not succeed; writing anyway", "Remove the old partitions")
+            except Exception:
+                pass
         dev = dw_win.RawDevice(disk["path"], write=True, sector=disk.get("logicalSector") or 512)
         try:
             dev.lock_volumes(int(disk["number"]))
@@ -351,7 +357,7 @@ def image_write(helper, rid: int, args: dict) -> dict:
         helper.note(rid, "The backup came from a disk with a different sector size; it may not be usable on this one.")
     helper.note(rid, f"Writing {os.path.basename(path)} to {target_name} ({disk.get('model')})")
     t0 = time.time()
-    dev = _open_disk_for_write(helper, disk, log)
+    dev = _open_disk_for_write(helper, disk, log, clean=(base == 0))
     buf = mmap.mmap(-1, BLOCK)
     mv = memoryview(buf)
     sha = hashlib.sha256()
@@ -445,6 +451,10 @@ def _post_write(disk: dict, log) -> None:
         import dw_win
         try:
             dw_win.run_powershell(f"Update-Disk -Number {int(disk['number'])}", timeout=60, log=log, title="Rescan disk")
+        except Exception:
+            pass
+        try:        # partitions Windows cannot read must not keep a letter: that is what triggers "format the disk?" prompts
+            dw_win.hide_unreadable_volumes(int(disk["number"]), log=log)
         except Exception:
             pass
     elif IS_MAC:
