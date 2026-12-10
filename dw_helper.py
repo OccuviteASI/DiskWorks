@@ -272,6 +272,12 @@ class Helper:
 
 
 def helper_main(argv: list[str]) -> int:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetErrorMode(0x8001)            # no "insert a disk" boxes from the helper's own drive access
+        except Exception:
+            pass
     address = _arg(argv, "--helper")
     key_file = _arg(argv, "--key-file")
     parent = int(_arg(argv, "--parent", "0") or 0)

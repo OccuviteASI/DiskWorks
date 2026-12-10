@@ -27,7 +27,7 @@ import dw_fs
 import dw_inventory as di
 
 APP_NAME = "DiskWorks"
-VERSION = "0.9.7"
+VERSION = "0.9.8"
 IS_WIN = os.name == "nt"
 IS_LINUX = sys.platform.startswith("linux")
 IS_MAC = sys.platform == "darwin"
@@ -124,6 +124,14 @@ class App:
     def __init__(self, windowed: bool, fixture: str | None = None):
         self.windowed = windowed
         self.sd = state_dir()
+        if IS_WIN:
+            try:        # an empty card reader or a just-wiped stick must never raise Windows' "no disk" box from here
+                import ctypes
+                ctypes.windll.kernel32.SetErrorMode(0x8001)        # SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX
+                import dw_autoplay
+                dw_autoplay.recover(self.sd)                         # AutoPlay a killed DiskWorks left switched off
+            except Exception:
+                pass
         self.settings_file = os.path.join(self.sd, "settings.json")
         self.settings: dict = read_json(self.settings_file, {}) or {}
         self.server = None
@@ -440,6 +448,11 @@ class App:
         return req
 
     def shutdown(self) -> None:
+        try:
+            import dw_autoplay
+            dw_autoplay.restore_now(self.sd)
+        except Exception:
+            pass
         self.stop_tools()
         if self.tray:
             self.tray.stop()

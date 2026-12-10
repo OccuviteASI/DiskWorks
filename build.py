@@ -120,7 +120,7 @@ def pyinstaller_cmd(console: bool, onedir: bool, binaries: list[str]) -> list[st
            "--hidden-import", "dw_speed", "--hidden-import", "dw_space", "--hidden-import", "dw_smart",
            "--hidden-import", "dw_update", "--hidden-import", "dw_tray",
            "--hidden-import", "dw_ventoy", "--hidden-import", "dw_catalog", "--hidden-import", "dw_autostart",
-           "--hidden-import", "dw_alert", "--hidden-import", "dw_surface", "--hidden-import", "dw_vss", "--hidden-import", "dw_lvm", "--hidden-import", "dw_snap", "--hidden-import", "dw_dupes", "--hidden-import", "dw_backup", "--hidden-import", "dw_backup_repo", "--hidden-import", "dw_backup_dest",
+           "--hidden-import", "dw_alert", "--hidden-import", "dw_surface", "--hidden-import", "dw_vss", "--hidden-import", "dw_autoplay", "--hidden-import", "dw_lvm", "--hidden-import", "dw_snap", "--hidden-import", "dw_dupes", "--hidden-import", "dw_backup", "--hidden-import", "dw_backup_repo", "--hidden-import", "dw_backup_dest",
            # backup destinations / encryption (imported when used)
            "--hidden-import", "paramiko", "--hidden-import", "smbclient", "--collect-submodules", "smbprotocol",
            "--collect-submodules", "spnego", "--hidden-import", "cryptography.hazmat.primitives.ciphers.aead",

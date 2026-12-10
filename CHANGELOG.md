@@ -4,6 +4,18 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.8 - 2026-12-10
+
+- **No Windows pop-ups about the drive while DiskWorks rewrites it.** Reported: "Please insert a
+  disk into USB Drive (E:)" in an empty Explorer window after imaging a thumb drive. That was
+  Windows AutoPlay opening the stick the moment its contents changed. While DiskWorks writes an
+  image, clones, tests or erases a drive, or installs Ventoy, AutoPlay is now switched off, and
+  half a minute after the job your own AutoPlay settings are put back exactly as they were (also
+  if DiskWorks is closed or killed in between: the next start restores them).
+- DiskWorks' own look at an empty card reader or a just-wiped stick can no longer raise Windows'
+  "there is no disk in the drive" box.
+- The stick itself was written correctly in that report; only the pop-up was wrong.
+
 ## 0.9.7 - 2026-12-10
 
 - **One click is enough when administrator rights are needed.** Starting an image write, a clone,
