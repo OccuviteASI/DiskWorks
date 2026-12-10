@@ -860,6 +860,10 @@ class ImageJobs:
             elif verb == "image_write":
                 args.pop("part", None)
             self.on_end = on_end
+            self.quiet = verb in ("image_write", "surface_fill", "ventoy_install", "ventoy_update")
+            if self.quiet:
+                import dw_autoplay
+                dw_autoplay.suppress(self.app.sd)          # no Explorer windows or prompts about the drive meanwhile
             self.events.clear()
             self.state = {"running": True, "kind": verb, "phase": "start", "progress": None, "result": None, "error": None,
                           "started": time.time(), "finished": None, "title": title, "disk": disk["name"], "model": disk.get("model")}
@@ -907,6 +911,10 @@ class ImageJobs:
                 except Exception:
                     pass
                 self.on_end = None
+            if getattr(self, "quiet", False):
+                self.quiet = False
+                import dw_autoplay
+                dw_autoplay.release(self.app.sd)           # half a minute later: Windows is done looking at the drive
             self.state.update({"running": False, "finished": time.time()})
             self.app.inv_wanted.set()
 

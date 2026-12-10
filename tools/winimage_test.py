@@ -96,6 +96,29 @@ try:
     check(r["verified"] is True and len(after) == 1, f"an image Windows can read keeps its drive letter ({after})")
 
     check(dw_win.clean_disk(n) and ps(f"(Get-Partition -DiskNumber {n} -ErrorAction SilentlyContinue | Measure-Object).Count") in ("0", ""), "clean_disk leaves no partition")
+    # AutoPlay: off while a drive is rewritten, afterwards exactly as the user had it
+    import dw_autoplay as ap
+    sd = tempfile.mkdtemp(prefix="dwap-")
+    K1, N1 = ap.VALUES[0][0], ap.VALUES[0][1]
+    K2, N2 = ap.VALUES[1][0], ap.VALUES[1][1]
+    orig = (ap._read(K1, N1), ap._read(K2, N2))
+    ap._write(K1, N1, 0); ap._write(K2, N2, None)             # a user with AutoPlay on and no policy
+    ap.suppress(sd)
+    check(ap._read(K1, N1) == 1 and ap._read(K2, N2) == 0xFF and os.path.exists(ap._file(sd)), "while a drive is rewritten, AutoPlay is off and the old settings are saved first")
+    ap.suppress(sd); ap.release(sd, delay=0)
+    check(ap._read(K1, N1) == 1, "two jobs at once: still off until the last one ends")
+    ap.release(sd, delay=0)
+    check(ap._read(K1, N1) == 0 and ap._read(K2, N2) is None and not os.path.exists(ap._file(sd)), "afterwards the settings are exactly as before (on; no policy value)")
+    ap._write(K1, N1, 1); ap._write(K2, N2, 0x91)             # a user who had AutoPlay off and a policy of their own
+    ap.suppress(sd); ap.release(sd, delay=0)
+    check(ap._read(K1, N1) == 1 and ap._read(K2, N2) == 0x91, "a user's own 'off' and own policy value are kept too")
+    ap._write(K1, N1, 0); ap._write(K2, N2, None)
+    ap.suppress(sd)
+    ap._holders = 0                                           # DiskWorks is killed here; a new one starts
+    check(ap.recover(sd) and ap._read(K1, N1) == 0 and ap._read(K2, N2) is None, "killed mid-job: the next start puts the settings back")
+    check(ap.recover(sd) is False, "and does nothing when there is nothing to put back")
+    ap._write(K1, N1, orig[0]); ap._write(K2, N2, orig[1])
+
     t = dw_win.write_error_text(r"\\.\PhysicalDrive1", 0, 1)
     check("PhysicalDrive1" in t and "Windows error 1" in t and "another stick" in t, f"error 1 is explained: {t[:120]}…")
 finally:
