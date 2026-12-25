@@ -4,6 +4,16 @@ All notable changes to DiskWorks. The version number is defined once, in
 `diskworks.py` (`VERSION`), and read by the UI and `build.py`. Clicking the version
 pill in the app shows the section below that matches the running version.
 
+## 0.9.9 - 2026-12-25
+
+- **A finished backup no longer notifies you.** Notifications are now for what you need to know:
+  - the **first** backup of a job finishing (it can take hours, and it is when your files are safe
+    for the first time);
+  - a backup **failing**: once, not again at every retry, until it works again;
+  - files that **could not be read**, when that first happens, not again at every backup.
+  Before, a backup after plugging in the drive and every backup with a skipped file notified.
+  The tray icon's tooltip and the backup's card still show the last and the next backup.
+
 ## 0.9.8 - 2026-12-10
 
 - **No Windows pop-ups about the drive while DiskWorks rewrites it.** Reported: "Please insert a

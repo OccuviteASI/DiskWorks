@@ -1090,6 +1090,8 @@ class Backup:
                 self._progress(phase="Measuring the backup")
                 self._store_bytes(repo, j, fresh=True)
             snaps = repo.snapshots()
+            first = not st.get("lastSuccess")                       # this backup's first finished run
+            had_skips = bool((st.get("lastResult") or {}).get("skippedCount"))
             st.update({"lastSuccess": t0, "lastError": None, "lastCancel": None, "alerted": False, "lastResult": result, "versions": len(snaps),
                        "newest": snaps[0]["ts"] if snaps else None, "oldest": snaps[-1]["ts"] if snaps else None})
             sp = repo.dest.space()
@@ -1101,8 +1103,14 @@ class Backup:
                    f"{_size(result['uploaded'])} new data stored" + (f"; {pruned} old version(s) removed" if pruned else "")
                    + (f"; {result['skippedCount']} item(s) could not be read" if result.get("skippedCount") else ""))
             self._ev("done", msg)
-            if j.get("notify", True) and (task.get("why") in ("connected",) or result.get("skippedCount")):
-                self._notify(msg + (" You can disconnect the drive." if task.get("why") == "connected" else ""))
+            # 0.9.9: a finished backup is the normal case and says nothing. Notified: the first backup (it can
+            # take hours; this is when the files are safe for the first time), and files that could not be
+            # read when the run before had none (the same ones every hour are not news).
+            if j.get("notify", True):
+                if first:
+                    self._notify("First backup finished. " + msg)
+                elif result.get("skippedCount") and not had_skips:
+                    self._notify(msg)
         except _Cancelled:
             st["lastError"] = None
             st["lastCancel"] = time.time()
@@ -1110,11 +1118,10 @@ class Backup:
         except Exception as e:
             st["lastError"] = str(e)
             self._ev("error", f"{j['name']}: backup failed: {e}")
-            if j.get("notify", True):
+            if j.get("notify", True) and not st.get("alerted"):   # once per backup until it works again (it is retried every 15 minutes)
+                st["alerted"] = True
                 self._notify(f"Backup '{j['name']}' failed: {e}")
-                if not st.get("alerted"):          # one alert per backup until it works again
-                    st["alerted"] = True
-                    self._alert(j["name"], str(e))
+                self._alert(j["name"], str(e))
         finally:
             if repo:
                 repo.unlock()

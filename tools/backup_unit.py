@@ -394,6 +394,12 @@ try:
     open(blocker, "w").close()
     appa = FakeApp(os.path.join(tmpa, "state"))
     appa.show_windows = lambda: None
+    class Tray:
+        said = []
+        def notify(self, m): Tray.said.append(m)
+        def __getattr__(self, n): return lambda *a, **k: None
+    appa.tray = Tray()
+    said = Tray.said
     sa = B.Backup(appa)
     alerts = []
     sa._alert = lambda name, err: alerts.append(name)
@@ -408,11 +414,38 @@ try:
         wait(sa)
     check(alerts == ["Docs"], f"a failing backup alerts once, not on every retry ({alerts})")
     check("Last backup failed: Docs" in sa.tooltip_text(), "tooltip says it failed")
+    check(len(said) == 1 and "failed" in said[0], f"and notifies once, not on every retry ({len(said)})")
     sa.job(jid)["dest"] = {"kind": "folder", "path": os.path.join(tmpa, "dest")}
     sa.enqueue({"kind": "backup", "job": jid, "why": "now"})
     wait(sa)
     tip = sa.tooltip_text()
     check("failed" not in tip and "in 1h 5" in tip, f"after a success: next in about 2 hours ({tip!r})")
+    check(len(said) == 2 and said[1].startswith("First backup finished."), f"the first finished backup is announced ({said[1:]})")
+    for why in ("schedule", "connected", "now"):
+        with open(os.path.join(tmpa, "src", "f.txt"), "a") as f:
+            f.write(why)
+        time.sleep(1.1)
+        sa.enqueue({"kind": "backup", "job": jid, "why": why})
+        wait(sa)
+    check(len(said) == 2 and sa.job(jid)["state"]["versions"] == 4, f"later backups finish quietly: scheduled, drive plugged in, Back up now ({len(said) - 2} notifications for 3 backups)")
+    real_read = B.Runner._read
+
+    def unreadable(self, path):
+        if path.endswith("locked.dat"):
+            raise PermissionError(13, "Permission denied")
+        return real_read(self, path)
+    B.Runner._read = unreadable
+    with open(os.path.join(tmpa, "src", "locked.dat"), "w") as f:
+        f.write("y")
+    for _ in range(2):
+        with open(os.path.join(tmpa, "src", "f.txt"), "a") as f:
+            f.write("z")
+        time.sleep(1.1)
+        sa.enqueue({"kind": "backup", "job": jid, "why": "schedule"})
+        wait(sa)
+    B.Runner._read = real_read
+    check(len(said) == 3 and "could not be read" in said[2], f"a file that cannot be read is reported when it first happens, not again every backup ({len(said) - 2} for 2 backups)")
+    os.remove(os.path.join(tmpa, "src", "locked.dat"))
     sa.job(jid)["dest"] = {"kind": "folder", "path": os.path.join(blocker, "sub", "dest")}
     sa.enqueue({"kind": "backup", "job": jid, "why": "now"})
     wait(sa)
